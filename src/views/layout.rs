@@ -77,6 +77,7 @@ pub fn render_layout(
             || title.contains("Custom Field")
             || title.contains("Plugin")
             || title.contains("Email Queue")
+            || title.contains("Configuration")
             || title.contains("Tag"));
 
     // Left Sidebar items (MantisBT 2.28.4 .skin-3 compact)
@@ -165,6 +166,8 @@ pub fn render_layout(
             "jira"
         } else if title.contains("Email Queue") {
             "email_queue"
+        } else if title.contains("Configuration") {
+            "config"
         } else {
             ""
         };

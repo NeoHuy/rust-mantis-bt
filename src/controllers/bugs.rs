@@ -1635,8 +1635,9 @@ pub async fn bug_report_page(
         ctx.user.access_level
     };
 
-    if default_eff < 25 {
-        return forbidden(&ctx, "Reporter access required to report an issue.");
+    let thresholds = db.get_workflow_thresholds(default_proj_id, 0);
+    if default_eff < thresholds.report_bug {
+        return forbidden(&ctx, "Insufficient access to report an issue.");
     }
 
     let cats = db
@@ -1767,10 +1768,11 @@ pub async fn bug_report(
     let eff = db
         .effective_access_level(&ctx.user, project_id)
         .unwrap_or(0);
-    if eff < 25 {
+    let thresholds = db.get_workflow_thresholds(project_id, 0);
+    if eff < thresholds.report_bug {
         return forbidden(
             &ctx,
-            "Reporter access required to report issues in this project.",
+            "Insufficient access to report issues in this project.",
         );
     }
 
@@ -2257,7 +2259,9 @@ pub async fn view_bug_page(
     } else {
         Vec::new()
     };
-    let actions_html = views::bugs::render_bug_action_toolbar(
+    let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
+    let transitions = db.get_workflow_transitions(bug.project_id, 0);
+    let actions_html = views::bugs::render_bug_action_toolbar_with_workflow(
         bug,
         eff,
         ctx.user.id,
@@ -2270,6 +2274,8 @@ pub async fn view_bug_page(
         &cf_values,
         &versions,
         &cats,
+        &thresholds,
+        &transitions,
     );
 
     let jira_link = db.get_jira_link_by_bug_id(id).unwrap_or(None);
@@ -2467,7 +2473,9 @@ pub async fn update_bug_page(
     if !Db::can_view_bug(ctx.user.id, eff, bug) {
         return forbidden(&ctx, "Insufficient access to view private issue.");
     }
-    let can_edit = eff >= 40 || (eff >= 25 && bug.reporter_id == ctx.user.id);
+    let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
+    let can_edit = eff >= thresholds.update_bug
+        || (eff >= thresholds.report_bug && bug.reporter_id == ctx.user.id);
     if !can_edit {
         return forbidden(&ctx, "Insufficient access to edit this issue.");
     }
@@ -2531,7 +2539,9 @@ pub async fn update_bug(
     if !Db::can_view_bug(ctx.user.id, eff, &bug) {
         return forbidden(&ctx, "Insufficient access to view private issue.");
     }
-    let can_edit = eff >= 40 || (eff >= 25 && bug.reporter_id == ctx.user.id);
+    let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
+    let can_edit = eff >= thresholds.update_bug
+        || (eff >= thresholds.report_bug && bug.reporter_id == ctx.user.id);
     if !can_edit {
         return forbidden(&ctx, "Insufficient access to update this issue.");
     }
@@ -2834,10 +2844,11 @@ pub async fn bug_move_page(
     let source_eff = db
         .effective_access_level(&ctx.user, full.bug.project_id)
         .unwrap_or(0);
-    if !Db::can_view_bug(ctx.user.id, source_eff, &full.bug) || source_eff < 55 {
+    let thresholds = db.get_workflow_thresholds(full.bug.project_id, 0);
+    if !Db::can_view_bug(ctx.user.id, source_eff, &full.bug) || source_eff < thresholds.move_bug {
         return forbidden(
             &ctx,
-            "Developer access required on source project to move an issue.",
+            "Insufficient access on source project to move an issue.",
         );
     }
 
@@ -2894,10 +2905,11 @@ pub async fn bug_move(
     let source_eff = db
         .effective_access_level(&ctx.user, full.bug.project_id)
         .unwrap_or(0);
-    if !Db::can_view_bug(ctx.user.id, source_eff, &full.bug) || source_eff < 55 {
+    let thresholds = db.get_workflow_thresholds(full.bug.project_id, 0);
+    if !Db::can_view_bug(ctx.user.id, source_eff, &full.bug) || source_eff < thresholds.move_bug {
         return forbidden(
             &ctx,
-            "Developer access required on source project to move an issue.",
+            "Insufficient access on source project to move an issue.",
         );
     }
 
@@ -3441,8 +3453,9 @@ pub async fn bug_stick(State(db): State<Db>, ctx: AuthContext, Path(id): Path<i6
     let eff = db
         .effective_access_level(&ctx.user, bug.project_id)
         .unwrap_or(0);
-    if eff < 70 {
-        return forbidden(&ctx, "Manager access required to toggle sticky status.");
+    let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
+    if eff < thresholds.set_bug_sticky {
+        return forbidden(&ctx, "Insufficient access to toggle sticky status.");
     }
 
     let new_sticky = if bug.sticky == 1 { 0 } else { 1 };
@@ -3640,8 +3653,9 @@ pub async fn bug_delete(State(db): State<Db>, ctx: AuthContext, Path(id): Path<i
     let eff = db
         .effective_access_level(&ctx.user, bug.project_id)
         .unwrap_or(0);
-    if eff < 70 {
-        return forbidden(&ctx, "Manager access required to delete issues.");
+    let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
+    if eff < thresholds.delete_bug {
+        return forbidden(&ctx, "Insufficient access to delete issues.");
     }
 
     let _ = db.delete_bug(id);
@@ -3680,13 +3694,17 @@ pub async fn bug_change_status(
         }
     };
 
-    let required_level = if new_status == 90 {
-        70 // Close requires Manager
-    } else if new_status == 80 || bug.status >= 80 {
-        55 // Resolve or reopen requires Developer
-    } else {
-        40 // Other status transitions require Updater
-    };
+    let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
+    let transitions = db.get_workflow_transitions(bug.project_id, 0);
+    if !transitions.is_transition_allowed(bug.status, new_status) {
+        return Redirect::to(&format!(
+            "/view_bug_page/{}?err={}",
+            id,
+            url_encode("Status transition not allowed by workflow configuration.")
+        ))
+        .into_response();
+    }
+    let required_level = transitions.min_access_for_status(bug.status, new_status, &thresholds);
 
     if eff < required_level {
         return forbidden(
@@ -3789,9 +3807,10 @@ pub async fn bug_change_status(
             }
             Redirect::to(&format!("/view_bug_page/{}?msg=Status+updated", id)).into_response()
         }
-        Err(_) => Redirect::to(&format!(
-            "/view_bug_page/{}?err=Invalid+status+transition",
-            id
+        Err(e) => Redirect::to(&format!(
+            "/view_bug_page/{}?err={}",
+            id,
+            url_encode(&sanitize_error_message(&e))
         ))
         .into_response(),
     }
@@ -3816,8 +3835,9 @@ pub async fn bug_assign(
     let eff = db
         .effective_access_level(&ctx.user, bug.project_id)
         .unwrap_or(0);
-    if eff < 55 {
-        return forbidden(&ctx, "Developer access required to assign issues.");
+    let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
+    if eff < thresholds.assign_bug {
+        return forbidden(&ctx, "Insufficient access to assign issues.");
     }
 
     match db.assign_bug(id, ctx.user.id, form.handler_id) {
@@ -3867,13 +3887,14 @@ pub async fn bugnote_add(
     let eff = db
         .effective_access_level(&ctx.user, bug.project_id)
         .unwrap_or(0);
-    if eff < crate::models::ACCESS_REPORTER || !Db::can_view_bug(ctx.user.id, eff, &bug) {
-        return forbidden(&ctx, "Reporter access required to add bugnotes.");
+    let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
+    if eff < thresholds.bugnote_add || !Db::can_view_bug(ctx.user.id, eff, &bug) {
+        return forbidden(&ctx, "Insufficient access to add bugnotes.");
     }
 
     let vs = form.view_state.unwrap_or(crate::models::VIEW_STATE_PUBLIC);
-    if vs == crate::models::VIEW_STATE_PRIVATE && eff < crate::models::ACCESS_DEVELOPER {
-        return forbidden(&ctx, "Developer access required to add private bugnotes.");
+    if vs == crate::models::VIEW_STATE_PRIVATE && eff < thresholds.view_private_bugnote {
+        return forbidden(&ctx, "Insufficient access to add private bugnotes.");
     }
 
     let time_mins = if eff >= crate::models::ACCESS_DEVELOPER {
@@ -3932,9 +3953,11 @@ pub async fn bugnote_delete(
     let eff = db
         .effective_access_level(&ctx.user, bug.project_id)
         .unwrap_or(0);
-    let can_delete = eff >= 70 || (eff >= 25 && note.reporter_id == ctx.user.id);
+    let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
+    let can_delete = eff >= thresholds.delete_bugnote
+        || (eff >= thresholds.bugnote_add && note.reporter_id == ctx.user.id);
     if !can_delete {
-        return forbidden(&ctx, "Manager access required to delete bugnotes.");
+        return forbidden(&ctx, "Insufficient access to delete bugnotes.");
     }
 
     let _ = db.delete_bugnote(id);
@@ -3965,15 +3988,17 @@ pub async fn bugnote_edit_page(
     let eff = db
         .effective_access_level(&ctx.user, bug.project_id)
         .unwrap_or(0);
+    let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
     if !Db::can_view_bug(ctx.user.id, eff, &bug) {
         return forbidden(&ctx, "Insufficient access to view issue.");
     }
 
-    if note.view_state == 50 && eff < 55 {
+    if note.view_state == 50 && eff < thresholds.view_private_bugnote {
         return forbidden(&ctx, "Insufficient access to view private bugnote.");
     }
 
-    let can_edit = eff >= 70 || (eff >= 25 && note.reporter_id == ctx.user.id);
+    let can_edit = eff >= thresholds.update_bugnote
+        || (eff >= thresholds.bugnote_add && note.reporter_id == ctx.user.id);
     if !can_edit {
         return forbidden(&ctx, "Insufficient access to edit this bugnote.");
     }
@@ -4001,15 +4026,17 @@ pub async fn bugnote_update(
     let eff = db
         .effective_access_level(&ctx.user, bug.project_id)
         .unwrap_or(0);
+    let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
     if !Db::can_view_bug(ctx.user.id, eff, &bug) {
         return forbidden(&ctx, "Insufficient access to view issue.");
     }
 
-    if note.view_state == 50 && eff < 55 {
+    if note.view_state == 50 && eff < thresholds.view_private_bugnote {
         return forbidden(&ctx, "Insufficient access to view private bugnote.");
     }
 
-    let can_edit = eff >= 70 || (eff >= 25 && note.reporter_id == ctx.user.id);
+    let can_edit = eff >= thresholds.update_bugnote
+        || (eff >= thresholds.bugnote_add && note.reporter_id == ctx.user.id);
     if !can_edit {
         return forbidden(&ctx, "Insufficient access to edit this bugnote.");
     }

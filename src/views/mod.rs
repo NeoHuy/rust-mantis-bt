@@ -3,6 +3,7 @@ pub mod auth;
 pub mod bugs;
 pub mod charts;
 pub mod columns;
+pub mod config;
 pub mod custom_fields;
 pub mod filters;
 pub mod formatting;
@@ -251,6 +252,12 @@ pub fn render_manage_tabs(ctx: &AuthContext, active_tab: &str) -> String {
             "/manage_proj_page",
             r#"<i class="fa fa-folder-open" aria-hidden="true"></i> Manage Projects"#,
             active_tab == "projects",
+        ));
+        tabs.push((
+            "config",
+            "/adm_permissions_report",
+            r#"<i class="fa fa-sliders" aria-hidden="true"></i> Manage Configuration"#,
+            active_tab == "config",
         ));
     }
     tabs.push((

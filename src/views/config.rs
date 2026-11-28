@@ -1,0 +1,814 @@
+use crate::auth::AuthContext;
+use crate::models::{
+    is_sensitive_config_key, Config, EmailNotificationMatrix, Project, User, WorkflowThresholds,
+    WorkflowTransitions, ALL_ACCESS_LEVELS, ALL_STATUSES, CONFIG_TYPE_COMPLEX, CONFIG_TYPE_INT,
+    CONFIG_TYPE_STRING, EMAIL_NOTIFICATION_EVENTS,
+};
+use crate::views::{html_escape, layout};
+use axum::response::Html;
+
+fn render_config_subnav(ctx: &AuthContext, active_sub: &str) -> String {
+    let mut items = vec![
+        (
+            "permissions",
+            "/adm_permissions_report",
+            "Permissions Report",
+        ),
+        (
+            "thresholds",
+            "/manage_config_work_threshold",
+            "Workflow Thresholds",
+        ),
+        (
+            "workflow",
+            "/manage_config_workflow",
+            "Workflow Transitions",
+        ),
+        ("email", "/manage_config_email", "Email Notifications"),
+    ];
+    if ctx.user.access_level >= 90 {
+        items.push(("report", "/adm_config_report", "Configuration Report"));
+    }
+
+    let mut html =
+        String::from(r#"<nav aria-label="Configuration sections"><ul class="sub-nav-tabs">"#);
+    for (key, href, label) in items {
+        let cls = if key == active_sub {
+            r#" class="active""#
+        } else {
+            ""
+        };
+        html.push_str(&format!(
+            r#"<li><a href="{}"{}>{}</a></li>"#,
+            href, cls, label
+        ));
+    }
+    html.push_str("</ul></nav>");
+    html
+}
+
+fn render_flash(msg: Option<&str>, err: Option<&str>) -> String {
+    let mut out = String::new();
+    if let Some(m) = msg {
+        if !m.trim().is_empty() {
+            out.push_str(&format!(
+                r#"<div class="flash-msg">{}</div>"#,
+                html_escape(m)
+            ));
+        }
+    }
+    if let Some(e) = err {
+        if !e.trim().is_empty() {
+            out.push_str(&format!(
+                r#"<div class="flash-error">{}</div>"#,
+                html_escape(e)
+            ));
+        }
+    }
+    out
+}
+
+fn scope_badge(project_id: i64, project_name: &str) -> String {
+    if project_id == 0 {
+        r#"<span class="badge">All Projects (Global)</span>"#.to_string()
+    } else {
+        format!(
+            r#"<span class="badge badge-info">Project: {}</span>"#,
+            html_escape(project_name)
+        )
+    }
+}
+
+fn access_level_label(level: i32) -> &'static str {
+    for &(code, name) in ALL_ACCESS_LEVELS {
+        if code == level {
+            return name;
+        }
+    }
+    "custom"
+}
+
+fn status_label(status: i32) -> &'static str {
+    for &(code, name) in ALL_STATUSES {
+        if code == status {
+            return name;
+        }
+    }
+    "unknown"
+}
+
+pub fn render_permissions_report_page(
+    ctx: &AuthContext,
+    project_id: i64,
+    project_name: &str,
+    thresholds: &WorkflowThresholds,
+    msg: Option<&str>,
+    err: Option<&str>,
+) -> Html<String> {
+    let subnav = render_config_subnav(ctx, "permissions");
+    let flash = render_flash(msg, err);
+
+    let mut header_cols = String::new();
+    for &(_lvl, name) in ALL_ACCESS_LEVELS {
+        header_cols.push_str(&format!(
+            r#"<th class="text-center">{}</th>"#,
+            html_escape(name)
+        ));
+    }
+
+    let mut rows = String::new();
+    for (idx, desc) in WorkflowThresholds::descriptors().iter().enumerate() {
+        let req = (desc.getter)(thresholds);
+        let row_cls = if idx % 2 == 0 {
+            "zebra-odd"
+        } else {
+            "zebra-even"
+        };
+        let mut cells = String::new();
+        for &(lvl, _) in ALL_ACCESS_LEVELS {
+            let mark = if lvl >= req {
+                r#"<i class="fa fa-check text-green-600" aria-label="Allowed"></i>"#
+            } else {
+                r#"<span class="text-gray-300">-</span>"#
+            };
+            cells.push_str(&format!(r#"<td class="text-center">{}</td>"#, mark));
+        }
+        rows.push_str(&format!(
+            r#"<tr class="{}"><td>{}</td>{}</tr>"#,
+            row_cls,
+            html_escape(desc.label),
+            cells
+        ));
+    }
+
+    let content = format!(
+        r#"{}{}
+        <div class="section-title"><i class="fa fa-shield" aria-hidden="true"></i> Permissions Report {}</div>
+        <div class="widget-box widget-color-blue2">
+            <div class="widget-header">
+                <h4 class="widget-title"><i class="fa fa-table" aria-hidden="true"></i> Effective Capability Matrix</h4>
+            </div>
+            <div class="widget-body">
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead>
+                            <tr><th>Capability</th>{}</tr>
+                        </thead>
+                        <tbody>{}</tbody>
+                    </table>
+                </div>
+            </div>
+        </div>"#,
+        subnav,
+        flash,
+        scope_badge(project_id, project_name),
+        header_cols,
+        rows
+    );
+
+    layout::render_layout("Configuration - Permissions Report", ctx, None, &content)
+}
+
+pub fn render_work_threshold_page(
+    ctx: &AuthContext,
+    project_id: i64,
+    project_name: &str,
+    thresholds: &WorkflowThresholds,
+    msg: Option<&str>,
+    err: Option<&str>,
+) -> Html<String> {
+    let subnav = render_config_subnav(ctx, "thresholds");
+    let flash = render_flash(msg, err);
+
+    let mut rows = String::new();
+    for (idx, desc) in WorkflowThresholds::descriptors().iter().enumerate() {
+        let current = (desc.getter)(thresholds);
+        let row_cls = if idx % 2 == 0 {
+            "zebra-odd"
+        } else {
+            "zebra-even"
+        };
+        let mut opts = String::new();
+        for &(lvl, name) in ALL_ACCESS_LEVELS {
+            let sel = if lvl == current { " selected" } else { "" };
+            opts.push_str(&format!(
+                r#"<option value="{}"{}>{} ({})</option>"#,
+                lvl,
+                sel,
+                html_escape(name),
+                lvl
+            ));
+        }
+        rows.push_str(&format!(
+            r#"<tr class="{}">
+                <td class="label-col"><label for="threshold_{}">{}</label></td>
+                <td class="input-col">
+                    <select id="threshold_{}" name="threshold_{}" class="!w-auto">{}</select>
+                </td>
+            </tr>"#,
+            row_cls,
+            desc.key,
+            html_escape(desc.label),
+            desc.key,
+            desc.key,
+            opts
+        ));
+    }
+
+    let content = format!(
+        r#"{}{}
+        <div class="section-title"><i class="fa fa-sliders" aria-hidden="true"></i> Workflow Thresholds {}</div>
+        <div class="widget-box widget-color-blue2">
+            <div class="widget-header">
+                <h4 class="widget-title"><i class="fa fa-key" aria-hidden="true"></i> Minimum Access Level Per Action</h4>
+            </div>
+            <div class="widget-body">
+                <form method="POST" action="/manage_config_work_threshold_set">
+                    <input type="hidden" name="project_id" value="{}">
+                    <div class="table-responsive">
+                        <table class="form-table">
+                            <thead>
+                                <tr><th>Capability</th><th>Minimum Access Level</th></tr>
+                            </thead>
+                            <tbody>{}</tbody>
+                        </table>
+                    </div>
+                    <div class="widget-toolbox flex gap-2 items-center mt-4">
+                        <button type="submit" name="action" value="save" class="btn btn-primary btn-white btn-round btn-sm">
+                            <i class="fa fa-save" aria-hidden="true"></i> Update Configuration
+                        </button>
+                        <button type="submit" name="action" value="reset" class="btn btn-danger btn-white btn-round btn-sm">
+                            <i class="fa fa-undo" aria-hidden="true"></i> Reset to Parent/Default
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>"#,
+        subnav,
+        flash,
+        scope_badge(project_id, project_name),
+        project_id,
+        rows
+    );
+
+    layout::render_layout("Configuration - Workflow Thresholds", ctx, None, &content)
+}
+
+pub fn render_workflow_transitions_page(
+    ctx: &AuthContext,
+    project_id: i64,
+    project_name: &str,
+    transitions: &WorkflowTransitions,
+    thresholds: &WorkflowThresholds,
+    msg: Option<&str>,
+    err: Option<&str>,
+) -> Html<String> {
+    let subnav = render_config_subnav(ctx, "workflow");
+    let flash = render_flash(msg, err);
+
+    let mut header_cols = String::new();
+    for &(_code, name) in ALL_STATUSES {
+        header_cols.push_str(&format!(
+            r#"<th class="text-center">To: {}</th>"#,
+            html_escape(name)
+        ));
+    }
+
+    let mut matrix_rows = String::new();
+    for (idx, &(from_code, from_name)) in ALL_STATUSES.iter().enumerate() {
+        let row_cls = if idx % 2 == 0 {
+            "zebra-odd"
+        } else {
+            "zebra-even"
+        };
+        let mut cells = String::new();
+        for &(to_code, to_name) in ALL_STATUSES {
+            if from_code == to_code {
+                cells.push_str(r#"<td class="text-center text-gray-400">-</td>"#);
+            } else {
+                let checked = if transitions.is_transition_allowed(from_code, to_code) {
+                    " checked"
+                } else {
+                    ""
+                };
+                cells.push_str(&format!(
+                    r#"<td class="text-center"><input type="checkbox" name="trans_{}_{}" value="1"{} aria-label="From {} to {}"></td>"#,
+                    from_code,
+                    to_code,
+                    checked,
+                    html_escape(from_name),
+                    html_escape(to_name)
+                ));
+            }
+        }
+        matrix_rows.push_str(&format!(
+            r#"<tr class="{}"><td class="font-bold">From: {} ({})</td>{}</tr>"#,
+            row_cls,
+            html_escape(from_name),
+            from_code,
+            cells
+        ));
+    }
+
+    let mut min_access_rows = String::new();
+    for (idx, &(code, name)) in ALL_STATUSES.iter().enumerate() {
+        let row_cls = if idx % 2 == 0 {
+            "zebra-odd"
+        } else {
+            "zebra-even"
+        };
+        let current_lvl = transitions.min_access_for_status(10, code, thresholds);
+        let mut opts = String::new();
+        for &(lvl, lvl_name) in ALL_ACCESS_LEVELS {
+            let sel = if lvl == current_lvl { " selected" } else { "" };
+            opts.push_str(&format!(
+                r#"<option value="{}"{}>{} ({})</option>"#,
+                lvl,
+                sel,
+                html_escape(lvl_name),
+                lvl
+            ));
+        }
+        min_access_rows.push_str(&format!(
+            r#"<tr class="{}">
+                <td class="label-col"><label for="min_access_{}">{} ({})</label></td>
+                <td class="input-col"><select id="min_access_{}" name="min_access_{}" class="!w-auto">{}</select></td>
+            </tr>"#,
+            row_cls,
+            code,
+            html_escape(name),
+            code,
+            code,
+            code,
+            opts
+        ));
+    }
+
+    let allow_checked = if transitions.allow_close_with_open_children {
+        " checked"
+    } else {
+        ""
+    };
+
+    let content = format!(
+        r#"{}{}
+        <div class="section-title"><i class="fa fa-exchange" aria-hidden="true"></i> Workflow Transitions {}</div>
+        <form method="POST" action="/manage_config_workflow_set">
+            <input type="hidden" name="project_id" value="{}">
+            <div class="widget-box widget-color-blue2">
+                <div class="widget-header">
+                    <h4 class="widget-title"><i class="fa fa-th" aria-hidden="true"></i> Allowed Status Transitions</h4>
+                </div>
+                <div class="widget-body">
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr><th>Current Status</th>{}</tr>
+                            </thead>
+                            <tbody>{}</tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="widget-box widget-color-blue2 mt-4">
+                <div class="widget-header">
+                    <h4 class="widget-title"><i class="fa fa-lock" aria-hidden="true"></i> Minimum Access Level &amp; Dependency Rules</h4>
+                </div>
+                <div class="widget-body">
+                    <div class="table-responsive">
+                        <table class="form-table">
+                            <thead>
+                                <tr><th>Target Status</th><th>Minimum Access Level</th></tr>
+                            </thead>
+                            <tbody>
+                                {}
+                                <tr>
+                                    <td class="label-col"><label for="allow_close_with_open_children">Allow Resolve/Close with Open Blocking Issues</label></td>
+                                    <td class="input-col">
+                                        <input type="checkbox" id="allow_close_with_open_children" name="allow_close_with_open_children" value="1"{}>
+                                        <span class="text-xs text-gray-600">When unchecked, resolving or closing is blocked while unresolved blocking/child issues exist.</span>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="widget-toolbox flex gap-2 items-center mt-4">
+                        <button type="submit" name="action" value="save" class="btn btn-primary btn-white btn-round btn-sm">
+                            <i class="fa fa-save" aria-hidden="true"></i> Update Workflow
+                        </button>
+                        <button type="submit" name="action" value="reset" class="btn btn-danger btn-white btn-round btn-sm">
+                            <i class="fa fa-undo" aria-hidden="true"></i> Reset to Parent/Default
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </form>"#,
+        subnav,
+        flash,
+        scope_badge(project_id, project_name),
+        project_id,
+        header_cols,
+        matrix_rows,
+        min_access_rows,
+        allow_checked
+    );
+
+    layout::render_layout("Configuration - Workflow Transitions", ctx, None, &content)
+}
+
+pub fn render_email_notifications_page(
+    ctx: &AuthContext,
+    project_id: i64,
+    project_name: &str,
+    matrix: &EmailNotificationMatrix,
+    msg: Option<&str>,
+    err: Option<&str>,
+) -> Html<String> {
+    let subnav = render_config_subnav(ctx, "email");
+    let flash = render_flash(msg, err);
+
+    let mut rows = String::new();
+    for (idx, &(event_key, event_label)) in EMAIL_NOTIFICATION_EVENTS.iter().enumerate() {
+        let rule = matrix.rule_for(event_key);
+        let row_cls = if idx % 2 == 0 {
+            "zebra-odd"
+        } else {
+            "zebra-even"
+        };
+
+        let chk = |field: &str, enabled: bool| -> String {
+            let checked = if enabled { " checked" } else { "" };
+            format!(
+                r#"<td class="text-center"><input type="checkbox" name="email_{}_{}" value="1"{} aria-label="{} {}"></td>"#,
+                event_key,
+                field,
+                checked,
+                html_escape(event_label),
+                field
+            )
+        };
+
+        let build_threshold_select = |field: &str, current: i32, include_none: bool| -> String {
+            let mut opts = String::new();
+            if include_none {
+                let sel = if current > 90 { " selected" } else { "" };
+                opts.push_str(&format!(r#"<option value="100"{}>(none)</option>"#, sel));
+            }
+            for &(lvl, name) in ALL_ACCESS_LEVELS {
+                let sel = if lvl == current { " selected" } else { "" };
+                opts.push_str(&format!(
+                    r#"<option value="{}"{}>{}</option>"#,
+                    lvl,
+                    sel,
+                    html_escape(name)
+                ));
+            }
+            format!(
+                r#"<select name="email_{}_{}" class="!w-auto text-xs">{}</select>"#,
+                event_key, field, opts
+            )
+        };
+
+        rows.push_str(&format!(
+            r#"<tr class="{}">
+                <td>{}</td>
+                {}
+                {}
+                {}
+                {}
+                <td>{}</td>
+                <td>{}</td>
+            </tr>"#,
+            row_cls,
+            html_escape(event_label),
+            chk("reporter", rule.reporter),
+            chk("handler", rule.handler),
+            chk("monitor", rule.monitor),
+            chk("bugnotes", rule.bugnotes),
+            build_threshold_select("min", rule.threshold_min, true),
+            build_threshold_select("max", rule.threshold_max, false),
+        ));
+    }
+
+    let content = format!(
+        r#"{}{}
+        <div class="section-title"><i class="fa fa-envelope" aria-hidden="true"></i> Email Notifications {}</div>
+        <div class="widget-box widget-color-blue2">
+            <div class="widget-header">
+                <h4 class="widget-title"><i class="fa fa-bell" aria-hidden="true"></i> Notification Matrix by Event &amp; Role</h4>
+            </div>
+            <div class="widget-body">
+                <form method="POST" action="/manage_config_email_set">
+                    <input type="hidden" name="project_id" value="{}">
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Event</th>
+                                    <th class="text-center">Reporter</th>
+                                    <th class="text-center">Handler</th>
+                                    <th class="text-center">Monitor</th>
+                                    <th class="text-center">Bugnote Authors</th>
+                                    <th>Min Access</th>
+                                    <th>Max Access</th>
+                                </tr>
+                            </thead>
+                            <tbody>{}</tbody>
+                        </table>
+                    </div>
+                    <div class="widget-toolbox flex gap-2 items-center mt-4">
+                        <button type="submit" name="action" value="save" class="btn btn-primary btn-white btn-round btn-sm">
+                            <i class="fa fa-save" aria-hidden="true"></i> Update Email Matrix
+                        </button>
+                        <button type="submit" name="action" value="reset" class="btn btn-danger btn-white btn-round btn-sm">
+                            <i class="fa fa-undo" aria-hidden="true"></i> Reset to Parent/Default
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>"#,
+        subnav,
+        flash,
+        scope_badge(project_id, project_name),
+        project_id,
+        rows
+    );
+
+    layout::render_layout("Configuration - Email Notifications", ctx, None, &content)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_config_report_page(
+    ctx: &AuthContext,
+    configs: &[Config],
+    projects: &[Project],
+    users: &[User],
+    filter_project_id: Option<i64>,
+    filter_user_id: Option<i64>,
+    filter_config_id: &str,
+    msg: Option<&str>,
+    err: Option<&str>,
+) -> Html<String> {
+    let subnav = render_config_subnav(ctx, "report");
+    let flash = render_flash(msg, err);
+
+    let project_name_for = |pid: i64| -> String {
+        if pid == 0 {
+            "All Projects".to_string()
+        } else {
+            projects
+                .iter()
+                .find(|p| p.id == pid)
+                .map(|p| p.name.clone())
+                .unwrap_or_else(|| format!("#{}", pid))
+        }
+    };
+
+    let user_name_for = |uid: i64| -> String {
+        if uid == 0 {
+            "All Users".to_string()
+        } else {
+            users
+                .iter()
+                .find(|u| u.id == uid)
+                .map(|u| u.username.clone())
+                .unwrap_or_else(|| format!("user#{}", uid))
+        }
+    };
+
+    let mut project_filter_opts = format!(
+        r#"<option value=""{}>All</option><option value="0"{}>All Projects (0)</option>"#,
+        if filter_project_id.is_none() {
+            " selected"
+        } else {
+            ""
+        },
+        if filter_project_id == Some(0) {
+            " selected"
+        } else {
+            ""
+        }
+    );
+    let mut project_set_opts = String::from(r#"<option value="0">All Projects (0)</option>"#);
+    for p in projects {
+        let sel = if filter_project_id == Some(p.id) {
+            " selected"
+        } else {
+            ""
+        };
+        project_filter_opts.push_str(&format!(
+            r#"<option value="{}"{}>{}</option>"#,
+            p.id,
+            sel,
+            html_escape(&p.name)
+        ));
+        project_set_opts.push_str(&format!(
+            r#"<option value="{}">{}</option>"#,
+            p.id,
+            html_escape(&p.name)
+        ));
+    }
+
+    let mut user_filter_opts = format!(
+        r#"<option value=""{}>All</option><option value="0"{}>All Users (0)</option>"#,
+        if filter_user_id.is_none() {
+            " selected"
+        } else {
+            ""
+        },
+        if filter_user_id == Some(0) {
+            " selected"
+        } else {
+            ""
+        }
+    );
+    let mut user_set_opts = String::from(r#"<option value="0">All Users (0)</option>"#);
+    for u in users {
+        let sel = if filter_user_id == Some(u.id) {
+            " selected"
+        } else {
+            ""
+        };
+        user_filter_opts.push_str(&format!(
+            r#"<option value="{}"{}>{}</option>"#,
+            u.id,
+            sel,
+            html_escape(&u.username)
+        ));
+        user_set_opts.push_str(&format!(
+            r#"<option value="{}">{}</option>"#,
+            u.id,
+            html_escape(&u.username)
+        ));
+    }
+
+    let mut rows = String::new();
+    if configs.is_empty() {
+        rows.push_str(
+            r#"<tr><td colspan="7" class="text-center text-gray-500">No configuration entries match the filter.</td></tr>"#,
+        );
+    } else {
+        for (idx, c) in configs.iter().enumerate() {
+            let row_cls = if idx % 2 == 0 {
+                "zebra-odd"
+            } else {
+                "zebra-even"
+            };
+            let type_label = match c.config_type {
+                CONFIG_TYPE_INT => "Int",
+                CONFIG_TYPE_STRING => "String",
+                CONFIG_TYPE_COMPLEX => "Complex (JSON)",
+                _ => "Raw",
+            };
+            let display_val = if is_sensitive_config_key(&c.config_id) {
+                r#"<span class="text-gray-500">&#9679;&#9679;&#9679;&#9679;&#9679;&#9679;&#9679;&#9679;</span>"#.to_string()
+            } else {
+                format!(r#"<code>{}</code>"#, html_escape(&c.value))
+            };
+            rows.push_str(&format!(
+                r#"<tr class="{}">
+                    <td><code>{}</code></td>
+                    <td>{}</td>
+                    <td>{}</td>
+                    <td>{}</td>
+                    <td>{}</td>
+                    <td class="break-all">{}</td>
+                    <td>
+                        <form method="POST" action="/adm_config_delete" class="inline-form" data-confirm="Delete this configuration override?">
+                            <input type="hidden" name="config_id" value="{}">
+                            <input type="hidden" name="project_id" value="{}">
+                            <input type="hidden" name="user_id" value="{}">
+                            <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> Delete</button>
+                        </form>
+                    </td>
+                </tr>"#,
+                row_cls,
+                html_escape(&c.config_id),
+                html_escape(&project_name_for(c.project_id)),
+                html_escape(&user_name_for(c.user_id)),
+                html_escape(access_level_label(c.access_reqd)),
+                type_label,
+                display_val,
+                html_escape(&c.config_id),
+                c.project_id,
+                c.user_id
+            ));
+        }
+    }
+
+    let content = format!(
+        r#"{}{}
+        <div class="section-title"><i class="fa fa-cogs" aria-hidden="true"></i> Configuration Report</div>
+        <div class="widget-box widget-color-blue2">
+            <div class="widget-header">
+                <h4 class="widget-title"><i class="fa fa-filter" aria-hidden="true"></i> Filter Configuration Entries</h4>
+            </div>
+            <div class="widget-body">
+                <form method="GET" action="/adm_config_report" class="flex flex-wrap gap-3 items-end">
+                    <div>
+                        <label for="filter_config_id" class="block text-xs font-bold mb-1">Config Option</label>
+                        <input type="text" id="filter_config_id" name="config_id" value="{}" placeholder="e.g. workflow_thresholds">
+                    </div>
+                    <div>
+                        <label for="filter_project_id" class="block text-xs font-bold mb-1">Project</label>
+                        <select id="filter_project_id" name="project_id" class="!w-auto">{}</select>
+                    </div>
+                    <div>
+                        <label for="filter_user_id" class="block text-xs font-bold mb-1">User</label>
+                        <select id="filter_user_id" name="user_id" class="!w-auto">{}</select>
+                    </div>
+                    <div>
+                        <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-search" aria-hidden="true"></i> Apply Filter</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <div class="widget-box widget-color-blue2 mt-4">
+            <div class="widget-header">
+                <h4 class="widget-title"><i class="fa fa-list" aria-hidden="true"></i> Database Configuration Overrides</h4>
+            </div>
+            <div class="widget-body">
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Config Option</th>
+                                <th>Project</th>
+                                <th>User</th>
+                                <th>Access Reqd</th>
+                                <th>Type</th>
+                                <th>Value</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>{}</tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="widget-box widget-color-blue2 mt-4">
+            <div class="widget-header">
+                <h4 class="widget-title"><i class="fa fa-plus-circle" aria-hidden="true"></i> Set Configuration Option</h4>
+            </div>
+            <div class="widget-body">
+                <form method="POST" action="/adm_config_set">
+                    <div class="table-responsive">
+                        <table class="form-table">
+                            <tr>
+                                <td class="label-col"><label for="set_config_id">Config Option</label></td>
+                                <td class="input-col"><input type="text" id="set_config_id" name="config_id" required placeholder="e.g. require_email_verification"></td>
+                            </tr>
+                            <tr>
+                                <td class="label-col"><label for="set_project_id">Project</label></td>
+                                <td class="input-col"><select id="set_project_id" name="project_id" class="!w-auto">{}</select></td>
+                            </tr>
+                            <tr>
+                                <td class="label-col"><label for="set_user_id">User</label></td>
+                                <td class="input-col"><select id="set_user_id" name="user_id" class="!w-auto">{}</select></td>
+                            </tr>
+                            <tr>
+                                <td class="label-col"><label for="set_config_type">Type</label></td>
+                                <td class="input-col">
+                                    <select id="set_config_type" name="config_type" class="!w-auto">
+                                        <option value="2">String (2)</option>
+                                        <option value="1">Integer (1)</option>
+                                        <option value="3">Complex / JSON (3)</option>
+                                    </select>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td class="label-col"><label for="set_value">Value</label></td>
+                                <td class="input-col"><textarea id="set_value" name="value" rows="3" required></textarea></td>
+                            </tr>
+                        </table>
+                    </div>
+                    <div class="widget-toolbox mt-4">
+                        <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-save" aria-hidden="true"></i> Set Configuration Option</button>
+                    </div>
+                </form>
+            </div>
+        </div>"#,
+        subnav,
+        flash,
+        html_escape(filter_config_id),
+        project_filter_opts,
+        user_filter_opts,
+        rows,
+        project_set_opts,
+        user_set_opts
+    );
+
+    layout::render_layout("Configuration - Configuration Report", ctx, None, &content)
+}
+
+#[allow(dead_code)]
+fn _keep_status_label_used() -> &'static str {
+    status_label(10)
+}
+
+#[cfg(test)]
+#[path = "config_test.rs"]
+mod tests;

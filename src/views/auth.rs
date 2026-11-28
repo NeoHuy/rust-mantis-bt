@@ -6,9 +6,9 @@ use axum::response::Html;
 
 pub fn render_login_page(flash_error: Option<&str>, allow_signup: bool) -> Html<String> {
     let signup_toolbar = if allow_signup {
-        r#"<div class="login-toolbar"><a href="/signup_page"><i class="fa fa-arrow-right" aria-hidden="true"></i> Signup for a new account</a></div>"#
+        r#"<div class="login-toolbar flex justify-between gap-2"><a href="/signup_page"><i class="fa fa-arrow-right" aria-hidden="true"></i> Signup for a new account</a><a href="/lost_pwd_page">Lost your password?</a></div>"#
     } else {
-        ""
+        r#"<div class="login-toolbar"><a href="/lost_pwd_page">Lost your password?</a></div>"#
     };
 
     let form_html = format!(
@@ -261,6 +261,139 @@ pub fn render_account_page(ctx: &AuthContext, flash: Option<&str>) -> Html<Strin
     );
 
     render_layout("My Account", ctx, flash, &content)
+}
+
+fn render_public_auth_card(title: &str, body_html: &str) -> Html<String> {
+    let asset_ver = env!("CARGO_PKG_VERSION");
+    Html(format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{title} - MantisBT</title>
+    <link rel="icon" type="image/png" href="/images/mantis_logo.png">
+    <link rel="stylesheet" href="/assets/tailwind.css?v={asset_ver}">
+    <link rel="stylesheet" href="/assets/font-awesome.min.css?v={asset_ver}">
+</head>
+<body class="login-layout">
+    <div class="login-container">
+        <div class="login-brand">
+            <img src="/images/mantis_logo.png" alt="MantisBT Logo">
+            <span>MantisBT</span>
+        </div>
+        <div class="login-box">
+            <div class="login-header">{title}</div>
+            {body_html}
+        </div>
+    </div>
+</body>
+</html>"#,
+        title = html_escape(title),
+        asset_ver = asset_ver,
+        body_html = body_html,
+    ))
+}
+
+pub fn render_lost_pwd_page(msg: Option<&str>, err: Option<&str>) -> Html<String> {
+    let msg_html = msg
+        .map(|m| format!(r#"<div class="flash-msg">{}</div>"#, html_escape(m)))
+        .unwrap_or_default();
+    let err_html = err
+        .map(|e| format!(r#"<div class="flash-error">{}</div>"#, html_escape(e)))
+        .unwrap_or_default();
+    let body = format!(
+        r#"{msg_html}{err_html}
+        <form method="POST" action="/lost_pwd">
+            <div class="login-field">
+                <label for="identifier">Username or Email</label>
+                <input type="text" id="identifier" name="identifier" required autofocus>
+            </div>
+            <button type="submit" class="btn btn-primary w-full"><i class="fa fa-envelope" aria-hidden="true"></i> Send Reset Link</button>
+        </form>
+        <div class="login-toolbar"><a href="/login">Back to Login</a></div>"#
+    );
+    render_public_auth_card("Lost Password", &body)
+}
+
+pub fn render_verify_reset_page(token: &str, msg: Option<&str>, err: Option<&str>) -> Html<String> {
+    let msg_html = msg
+        .map(|m| format!(r#"<div class="flash-msg">{}</div>"#, html_escape(m)))
+        .unwrap_or_default();
+    let err_html = err
+        .map(|e| format!(r#"<div class="flash-error">{}</div>"#, html_escape(e)))
+        .unwrap_or_default();
+    let body = format!(
+        r#"{msg_html}{err_html}
+        <form method="POST" action="/verify_reset">
+            <input type="hidden" name="token" value="{token}">
+            <div class="login-field">
+                <label for="password">New Password</label>
+                <input type="password" id="password" name="password" required>
+            </div>
+            <div class="login-field">
+                <label for="password_confirm">Confirm New Password</label>
+                <input type="password" id="password_confirm" name="password_confirm" required>
+            </div>
+            <button type="submit" class="btn btn-primary w-full"><i class="fa fa-key" aria-hidden="true"></i> Reset Password</button>
+        </form>
+        <div class="login-toolbar"><a href="/login">Back to Login</a></div>"#,
+        token = html_escape(token),
+    );
+    render_public_auth_card("Reset Password", &body)
+}
+
+pub fn render_verify_email_page(msg: Option<&str>, err: Option<&str>) -> Html<String> {
+    let msg_html = msg
+        .map(|m| format!(r#"<div class="flash-msg">{}</div>"#, html_escape(m)))
+        .unwrap_or_default();
+    let err_html = err
+        .map(|e| format!(r#"<div class="flash-error">{}</div>"#, html_escape(e)))
+        .unwrap_or_default();
+    let body = format!(
+        r#"{msg_html}{err_html}
+        <div class="login-toolbar"><a href="/login">Proceed to Login</a></div>"#
+    );
+    render_public_auth_card("Email Verification", &body)
+}
+
+pub fn render_login_reauth_page(
+    ctx: &AuthContext,
+    return_to: &str,
+    err: Option<&str>,
+) -> Html<String> {
+    let err_html = err
+        .map(|e| format!(r#"<div class="flash-error">{}</div>"#, html_escape(e)))
+        .unwrap_or_default();
+    let content = format!(
+        r#"{err_html}
+        <div class="section-title"><i class="fa fa-lock" aria-hidden="true"></i> Administrative Re-Authentication</div>
+        <div class="widget-box widget-color-blue2 max-w-lg">
+            <div class="widget-header">
+                <h4 class="widget-title"><i class="fa fa-shield" aria-hidden="true"></i> Confirm Your Password</h4>
+            </div>
+            <div class="widget-body">
+                <p class="text-xs text-gray-600 mb-3">Please re-enter your password to access administrative screens.</p>
+                <form method="POST" action="/login_reauth">
+                    <input type="hidden" name="return_to" value="{return_to}">
+                    <div class="table-responsive">
+                        <table class="form-table">
+                            <tr>
+                                <td class="label-col"><label for="reauth_password">Password</label></td>
+                                <td class="input-col"><input type="password" id="reauth_password" name="password" required autofocus></td>
+                            </tr>
+                        </table>
+                    </div>
+                    <div class="widget-toolbox mt-3">
+                        <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-check" aria-hidden="true"></i> Verify Password</button>
+                    </div>
+                </form>
+            </div>
+        </div>"#,
+        err_html = err_html,
+        return_to = html_escape(return_to),
+    );
+    render_layout("Re-Authenticate", ctx, None, &content)
 }
 
 #[cfg(test)]

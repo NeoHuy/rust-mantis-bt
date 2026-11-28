@@ -1776,8 +1776,6 @@ async fn test_legacy_custom_field_free_text_data_and_edit_page_html_safety() {
         assert_no_nested_forms(&html);
     }
 }
-
-// ═════════════════════════════════════════════════════════════════════════════
 // 5. Legacy Password Hashing Upgrade & Session Lifecycle
 // ═════════════════════════════════════════════════════════════════════════════
 
@@ -2633,7 +2631,6 @@ async fn test_phase3_m3_pages_backward_compat_and_no_nested_forms() {
         assert_no_nested_forms(&html);
     }
 }
-
 #[tokio::test]
 async fn test_phase4_m1_config_backward_compat_and_no_nested_forms() {
     let db = Db::open_in_memory().unwrap();
@@ -2676,6 +2673,40 @@ async fn test_phase4_m1_config_backward_compat_and_no_nested_forms() {
         "/manage_config_workflow",
         "/manage_config_email",
         "/adm_config_report",
+    ] {
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(uri)
+                    .header("cookie", &full_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "GET {} failed", uri);
+        let html = response_body_string(res).await;
+        assert_no_nested_forms(&html);
+    }
+}
+
+#[tokio::test]
+async fn test_phase4_m2_prefs_profiles_docs_backward_compat() {
+    let db = Db::open_in_memory().unwrap();
+    let app = build_router(db.clone());
+    let proj_id = db
+        .create_project("P4M2CompatProj", 10, 10, "", true)
+        .unwrap();
+    let admin_cookie = login_as_admin(&app).await;
+    let full_cookie = set_project_cookie(&app, &admin_cookie, proj_id).await;
+
+    for uri in [
+        "/account_prefs_page",
+        "/account_prof_menu_page",
+        "/manage_prof_menu_page",
+        "/manage_user_prune",
+        "/proj_doc_page",
     ] {
         let res = app
             .clone()

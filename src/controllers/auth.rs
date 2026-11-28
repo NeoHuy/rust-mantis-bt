@@ -55,6 +55,13 @@ pub fn router() -> Router<Db> {
         .route("/set_project", post(set_project))
         .route("/account_page", get(account_page))
         .route("/account_update", post(account_update))
+        .route("/lost_pwd_page", get(lost_pwd_page))
+        .route("/lost_pwd", post(lost_pwd))
+        .route("/verify_reset_page", get(verify_reset_page))
+        .route("/verify_reset", post(verify_reset))
+        .route("/verify_email", get(verify_email).post(verify_email))
+        .route("/login_reauth_page", get(login_reauth_page))
+        .route("/login_reauth", post(login_reauth))
 }
 
 pub async fn login_page(headers: HeaderMap, State(db): State<Db>) -> Response {
@@ -165,6 +172,38 @@ pub async fn signup_submit(State(db): State<Db>, Form(form): Form<SignupForm>) -
 
     match signup_res {
         Ok(user) => {
+            let require_verify = db
+                .get_effective_config("require_email_verification", 0, 0)
+                .ok()
+                .flatten()
+                .map(|c| {
+                    let v = c.value.trim().to_ascii_lowercase();
+                    v == "1" || v == "true"
+                })
+                .unwrap_or(false);
+
+            if require_verify && !user.email.trim().is_empty() {
+                let _ = db.set_user_enabled(user.id, false);
+                if let Ok(raw_token) = db.create_user_token(user.id, "email_verify", "", 86400) {
+                    let link = format!(
+                        "{}/verify_email?token={}",
+                        db.base_url().trim_end_matches('/'),
+                        crate::controllers::url_encode(&raw_token)
+                    );
+                    let body = format!(
+                        "Hello {},\n\nPlease verify your email address by visiting:\n{}\n",
+                        user.username, link
+                    );
+                    let _ =
+                        db.queue_direct_email(&user.email, "Verify your MantisBT account", &body);
+                }
+                return views::auth::render_verify_email_page(
+                    Some("Account created. Please check your email for a verification link before logging in."),
+                    None,
+                )
+                .into_response();
+            }
+
             let cookie_val = make_cookie_header(
                 "MANTIS_STRING_COOKIE",
                 &user.cookie_string,
@@ -312,11 +351,32 @@ pub async fn account_update(
     let protected = ctx.user.protected == 1;
     let new_pw_owned = new_password.map(|s| s.to_string());
 
+    let require_verify = db
+        .get_effective_config("require_email_verification", 0, 0)
+        .ok()
+        .flatten()
+        .map(|c| {
+            let v = c.value.trim().to_ascii_lowercase();
+            v == "1" || v == "true"
+        })
+        .unwrap_or(false);
+    let email_changed = email.trim() != ctx.user.email.trim();
+    let pending_new_email = if require_verify && email_changed && !email.trim().is_empty() {
+        Some(email.trim().to_string())
+    } else {
+        None
+    };
+    let effective_email = if pending_new_email.is_some() {
+        ctx.user.email.clone()
+    } else {
+        email
+    };
+
     let update_res = tokio::task::spawn_blocking(move || {
         db_update.update_user(
             uid,
             &realname,
-            &email,
+            &effective_email,
             new_pw_owned.as_deref(),
             access_level,
             enabled,
@@ -328,8 +388,26 @@ pub async fn account_update(
 
     match update_res {
         Ok(_) => {
-            let mut res =
-                Redirect::to("/account_page?msg=Account+updated+successfully").into_response();
+            let redirect_msg = if let Some(new_em) = pending_new_email {
+                if let Ok(raw_token) =
+                    db.create_user_token(ctx.user.id, "email_change", &new_em, 86400)
+                {
+                    let link = format!(
+                        "{}/verify_email?token={}",
+                        db.base_url().trim_end_matches('/'),
+                        crate::controllers::url_encode(&raw_token)
+                    );
+                    let body = format!(
+                        "Hello {},\n\nPlease confirm your new email address by visiting:\n{}\n",
+                        ctx.user.username, link
+                    );
+                    let _ = db.queue_direct_email(&new_em, "Confirm your new email address", &body);
+                }
+                "/account_page?msg=Account+updated.+Verification+email+sent+to+new+address"
+            } else {
+                "/account_page?msg=Account+updated+successfully"
+            };
+            let mut res = Redirect::to(redirect_msg).into_response();
             if new_password.is_some() {
                 if let Ok(Some(updated_user)) = db.get_user_by_id(ctx.user.id) {
                     let cookie_val = make_cookie_header(
@@ -357,6 +435,255 @@ pub async fn account_update(
                 .into_response()
         }
     }
+}
+
+#[derive(Deserialize, Default)]
+pub struct TokenQuery {
+    pub token: Option<String>,
+    pub msg: Option<String>,
+    pub err: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct LostPwdForm {
+    pub identifier: String,
+}
+
+#[derive(Deserialize)]
+pub struct VerifyResetForm {
+    pub token: String,
+    pub password: String,
+    pub password_confirm: String,
+}
+
+#[derive(Deserialize, Default)]
+pub struct ReauthQuery {
+    #[serde(rename = "return")]
+    pub return_to: Option<String>,
+    pub err: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct ReauthForm {
+    pub return_to: Option<String>,
+    pub password: String,
+}
+
+pub async fn lost_pwd_page(Query(q): Query<TokenQuery>) -> Html<String> {
+    views::auth::render_lost_pwd_page(q.msg.as_deref(), q.err.as_deref())
+}
+
+pub async fn lost_pwd(State(db): State<Db>, Form(form): Form<LostPwdForm>) -> Response {
+    let ident = form.identifier.trim();
+    if !ident.is_empty() {
+        let user_opt = db
+            .get_user_by_username(ident)
+            .ok()
+            .flatten()
+            .or_else(|| db.get_user_by_email_case_insensitive(ident).ok().flatten());
+        if let Some(user) = user_opt {
+            if user.enabled == 1 && !user.email.trim().is_empty() {
+                if let Ok(raw_token) = db.create_user_token(user.id, "password_reset", "", 3600) {
+                    let link = format!(
+                        "{}/verify_reset_page?token={}",
+                        db.base_url().trim_end_matches('/'),
+                        crate::controllers::url_encode(&raw_token)
+                    );
+                    let body = format!(
+                        "Hello {},\n\nA password reset was requested for your account. Visit:\n{}\n\nThis link expires in 60 minutes.\n",
+                        user.username, link
+                    );
+                    let _ = db.queue_direct_email(&user.email, "MantisBT Password Reset", &body);
+                }
+            }
+        }
+    }
+    // Identical response regardless of whether account exists (anti-enumeration)
+    views::auth::render_lost_pwd_page(
+        Some("If an account matching that username or email exists, a password reset link has been sent."),
+        None,
+    )
+    .into_response()
+}
+
+pub async fn verify_reset_page(State(db): State<Db>, Query(q): Query<TokenQuery>) -> Response {
+    let token = q.token.as_deref().unwrap_or("").trim();
+    if token.is_empty()
+        || !matches!(
+            db.get_valid_user_token(token, "password_reset"),
+            Ok(Some(_))
+        )
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            views::auth::render_lost_pwd_page(
+                None,
+                Some("Invalid or expired password reset token."),
+            ),
+        )
+            .into_response();
+    }
+    views::auth::render_verify_reset_page(token, q.msg.as_deref(), q.err.as_deref()).into_response()
+}
+
+pub async fn verify_reset(State(db): State<Db>, Form(form): Form<VerifyResetForm>) -> Response {
+    if form.password != form.password_confirm {
+        return (
+            StatusCode::BAD_REQUEST,
+            views::auth::render_verify_reset_page(
+                &form.token,
+                None,
+                Some("Passwords do not match."),
+            ),
+        )
+            .into_response();
+    }
+    if form.password.len() < 4 {
+        return (
+            StatusCode::BAD_REQUEST,
+            views::auth::render_verify_reset_page(
+                &form.token,
+                None,
+                Some("Password must be at least 4 characters."),
+            ),
+        )
+            .into_response();
+    }
+
+    let token_row = match db.consume_user_token(&form.token, "password_reset") {
+        Ok(Some(t)) => t,
+        _ => {
+            return (
+                StatusCode::BAD_REQUEST,
+                views::auth::render_lost_pwd_page(
+                    None,
+                    Some("Invalid or expired password reset token."),
+                ),
+            )
+                .into_response()
+        }
+    };
+
+    let user = match db.get_user_by_id(token_row.user_id) {
+        Ok(Some(u)) => u,
+        _ => {
+            return (
+                StatusCode::BAD_REQUEST,
+                views::auth::render_lost_pwd_page(None, Some("User account not found.")),
+            )
+                .into_response()
+        }
+    };
+
+    let db_upd = db.clone();
+    let pw = form.password.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        db_upd.update_user(
+            user.id,
+            &user.realname,
+            &user.email,
+            Some(&pw),
+            user.access_level,
+            user.enabled == 1,
+            user.protected == 1,
+        )
+    })
+    .await
+    .unwrap_or_else(|_| Err("Password reset failed".to_string()));
+
+    match res {
+        Ok(_) => {
+            let _ = db.unlock_user(token_row.user_id);
+            views::auth::render_verify_email_page(
+                Some("Your password has been reset. You may now log in."),
+                None,
+            )
+            .into_response()
+        }
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            views::auth::render_verify_reset_page(&form.token, None, Some(&e)),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn verify_email(State(db): State<Db>, Query(q): Query<TokenQuery>) -> Response {
+    let token = q.token.as_deref().unwrap_or("").trim();
+    if token.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            views::auth::render_verify_email_page(None, Some("Missing verification token.")),
+        )
+            .into_response();
+    }
+
+    if let Ok(Some(t)) = db.consume_user_token(token, "email_verify") {
+        let _ = db.set_user_enabled(t.user_id, true);
+        return views::auth::render_verify_email_page(
+            Some("Email verified! Your account is now active."),
+            None,
+        )
+        .into_response();
+    }
+
+    if let Ok(Some(t)) = db.consume_user_token(token, "email_change") {
+        if !t.payload.trim().is_empty() {
+            let _ = db.update_user_email_direct(t.user_id, &t.payload);
+        }
+        return views::auth::render_verify_email_page(
+            Some("Your email address has been updated."),
+            None,
+        )
+        .into_response();
+    }
+
+    (
+        StatusCode::BAD_REQUEST,
+        views::auth::render_verify_email_page(None, Some("Invalid or expired verification token.")),
+    )
+        .into_response()
+}
+
+pub async fn login_reauth_page(ctx: AuthContext, Query(q): Query<ReauthQuery>) -> Response {
+    let ret = q
+        .return_to
+        .as_deref()
+        .filter(|p| crate::auth::is_safe_local_redirect(p))
+        .unwrap_or("/manage_overview_page");
+    views::auth::render_login_reauth_page(&ctx, ret, q.err.as_deref()).into_response()
+}
+
+pub async fn login_reauth(
+    State(db): State<Db>,
+    ctx: AuthContext,
+    Form(form): Form<ReauthForm>,
+) -> Response {
+    let ret = form
+        .return_to
+        .as_deref()
+        .filter(|p| crate::auth::is_safe_local_redirect(p))
+        .unwrap_or("/manage_overview_page")
+        .to_string();
+
+    let stored_pw = ctx.user.password.clone();
+    let candidate = form.password;
+    let ok =
+        tokio::task::spawn_blocking(move || crate::auth::verify_password(&candidate, &stored_pw))
+            .await
+            .unwrap_or(false);
+
+    if !ok {
+        return Redirect::to(&format!(
+            "/login_reauth_page?return={}&err={}",
+            crate::controllers::url_encode(&ret),
+            crate::controllers::url_encode("Incorrect password.")
+        ))
+        .into_response();
+    }
+
+    let _ = db.update_user_reauth_at(ctx.user.id);
+    Redirect::to(&ret).into_response()
 }
 
 #[cfg(test)]

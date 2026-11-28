@@ -147,7 +147,7 @@ fn conflict(ctx: &AuthContext, bug_id: i64, msg: &str) -> Response {
         .into_response()
 }
 
-fn max_file_size() -> usize {
+pub fn max_file_size() -> usize {
     std::env::var("MANTIS_MAX_FILE_SIZE")
         .ok()
         .and_then(|s| s.parse::<usize>().ok())
@@ -671,15 +671,16 @@ pub async fn my_view_page(
         active_project_id: ctx.active_project_id,
     };
 
-    views::bugs::render_my_view_page_configured(
+    let pref = db.get_effective_user_pref(ctx.user.id, ctx.active_project_id);
+    let html = views::bugs::render_my_view_page_configured(
         &ctx,
         &ordered_boxes,
         &meta,
         cfg.show_timeline,
         q.msg.as_deref(),
         q.err.as_deref(),
-    )
-    .into_response()
+    );
+    views::bugs::inject_refresh_meta(html, pref.refresh_delay).into_response()
 }
 
 pub async fn my_view_config_page(
@@ -1589,7 +1590,8 @@ pub async fn view_all_bug_page(
         deletable_filter_ids: Some(deletable_filter_ids),
     };
 
-    views::bugs::render_view_all_bug_page(
+    let pref = db.get_effective_user_pref(ctx.user.id, ctx.active_project_id);
+    let html = views::bugs::render_view_all_bug_page(
         &ctx,
         &paged_bugs,
         total,
@@ -1608,8 +1610,8 @@ pub async fn view_all_bug_page(
         q.err.as_deref(),
         &effective_q,
         &meta,
-    )
-    .into_response()
+    );
+    views::bugs::inject_refresh_meta(html, pref.refresh_delay).into_response()
 }
 
 pub async fn bug_report_page(
@@ -1690,7 +1692,10 @@ pub async fn bug_report_page(
         .category_id
         .filter(|cid| cat_pairs.iter().any(|(id, _)| id == cid));
 
-    views::bugs::render_bug_report_page(
+    let profiles = db
+        .list_available_profiles_for_user(ctx.user.id)
+        .unwrap_or_default();
+    let html = views::bugs::render_bug_report_page(
         &ctx,
         &project_opts,
         &cat_pairs,
@@ -1703,8 +1708,8 @@ pub async fn bug_report_page(
         q.msg.as_deref(),
         verified_created_bug_id,
         verified_created_bug_id.is_some(),
-    )
-    .into_response()
+    );
+    views::bugs::inject_profile_selector(html, &profiles).into_response()
 }
 
 pub async fn bug_report(
@@ -1864,15 +1869,34 @@ pub async fn bug_report(
         get_single_val(&form_map, "report_stay").map(str::trim),
         Some("1" | "true" | "on" | "yes")
     );
-    let platform = get_single_val(&form_map, "platform")
+    let mut platform = get_single_val(&form_map, "platform")
         .unwrap_or_default()
         .to_string();
-    let os = get_single_val(&form_map, "os")
+    let mut os = get_single_val(&form_map, "os")
         .unwrap_or_default()
         .to_string();
-    let os_build = get_single_val(&form_map, "os_build")
+    let mut os_build = get_single_val(&form_map, "os_build")
         .unwrap_or_default()
         .to_string();
+    if let Some(pid_prof) =
+        get_single_val(&form_map, "profile_id").and_then(|v| v.parse::<i64>().ok())
+    {
+        if pid_prof > 0 {
+            if let Ok(Some(prof)) = db.get_user_profile(pid_prof) {
+                if prof.user_id == ctx.user.id || prof.user_id == 0 {
+                    if platform.trim().is_empty() {
+                        platform = prof.platform;
+                    }
+                    if os.trim().is_empty() {
+                        os = prof.os;
+                    }
+                    if os_build.trim().is_empty() {
+                        os_build = prof.os_build;
+                    }
+                }
+            }
+        }
+    }
     let build = get_single_val(&form_map, "build")
         .map(|s| s.trim())
         .unwrap_or("");
@@ -2181,7 +2205,14 @@ pub async fn view_bug_page(
         "Unassigned".to_string()
     };
 
-    let notes = db.list_bugnotes(id, eff).unwrap_or_default();
+    let user_pref = db.get_effective_user_pref(ctx.user.id, bug.project_id);
+    let notes = db
+        .list_bugnotes_ordered(
+            id,
+            eff,
+            user_pref.bugnote_order.eq_ignore_ascii_case("DESC"),
+        )
+        .unwrap_or_default();
     let mut history = db.list_bug_history(id).unwrap_or_default();
     let rels = db.list_bug_relationships(id).unwrap_or_default();
     let files = db.list_bug_files(id).unwrap_or_default();
@@ -2504,7 +2535,10 @@ pub async fn update_bug_page(
         .unwrap_or_default();
     let versions = db.list_versions(bug.project_id).unwrap_or_default();
 
-    views::bugs::render_update_bug_page(
+    let profiles = db
+        .list_available_profiles_for_user(ctx.user.id)
+        .unwrap_or_default();
+    let html = views::bugs::render_update_bug_page(
         &ctx,
         &full,
         &cat_opts,
@@ -2513,8 +2547,8 @@ pub async fn update_bug_page(
         eff,
         &versions,
         &cats,
-    )
-    .into_response()
+    );
+    views::bugs::inject_profile_selector(html, &profiles).into_response()
 }
 
 pub async fn update_bug(

@@ -97,6 +97,7 @@ fn dummy_ctx(user_id: i64, access_level: i32) -> AuthContext {
         user,
         active_project_id: 0,
         visible_projects: vec![],
+        impersonator: None,
     }
 }
 
@@ -536,6 +537,7 @@ fn test_view_bug_page_build_due_date_overdue_and_sticky() {
         user: dummy_user,
         active_project_id: 1,
         visible_projects: Vec::new(),
+        impersonator: None,
     };
 
     let bug = Bug {

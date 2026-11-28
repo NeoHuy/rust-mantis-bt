@@ -8,6 +8,8 @@ pub mod filters;
 pub mod jira;
 pub mod manage;
 pub mod planning;
+pub mod prefs;
+pub mod proj_doc;
 pub mod projects;
 pub mod rss;
 pub mod tags;
@@ -325,6 +327,43 @@ pub async fn csrf_protection_middleware(
     next.run(request).await
 }
 
+pub async fn admin_reauth_middleware(
+    axum::extract::State(db): axum::extract::State<Db>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let path = request.uri().path();
+    let is_admin_path = path.starts_with("/manage_") || path.starts_with("/adm_");
+    if is_admin_path && crate::auth::is_admin_reauth_enabled(&db) {
+        let cookies = crate::auth::parse_cookies(request.headers());
+        if let Some(cookie_str) = cookies
+            .get("MANTIS_STRING_COOKIE")
+            .filter(|s| !s.is_empty())
+        {
+            if let Ok(Some(user)) = db.get_user_by_cookie(cookie_str) {
+                if user.enabled == 1 && !crate::auth::is_session_expired(&user) {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs() as i64;
+                    let last_reauth = db.get_user_reauth_at(user.id).unwrap_or(0);
+                    if now.saturating_sub(last_reauth) > 300 {
+                        let return_target = request
+                            .uri()
+                            .path_and_query()
+                            .map(|pq| pq.as_str())
+                            .unwrap_or(path);
+                        let redirect_url =
+                            format!("/login_reauth_page?return={}", url_encode(return_target));
+                        return Redirect::to(&redirect_url).into_response();
+                    }
+                }
+            }
+        }
+    }
+    next.run(request).await
+}
+
 pub fn router() -> Router<Db> {
     Router::new()
         .route("/", get(root_handler))
@@ -356,6 +395,8 @@ pub fn router() -> Router<Db> {
         .merge(filters::router())
         .merge(columns::router())
         .merge(config::router())
+        .merge(prefs::router())
+        .merge(proj_doc::router())
         .merge(planning::router())
         .merge(rss::router())
         .merge(api::router())
@@ -366,6 +407,10 @@ pub fn router() -> Router<Db> {
 pub fn build_router(db: Db) -> Router {
     let mcp_router = crate::mcp::router(db.clone(), crate::mcp::SessionManager::new());
     router()
+        .layer(axum::middleware::from_fn_with_state(
+            db.clone(),
+            admin_reauth_middleware,
+        ))
         .with_state(db)
         .merge(mcp_router)
         .layer(axum::middleware::from_fn(security_headers_middleware))

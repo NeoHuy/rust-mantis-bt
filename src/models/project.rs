@@ -110,3 +110,18 @@ pub struct Config {
     pub config_type: i32,
     pub value: String,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectFile {
+    pub id: i64,
+    pub project_id: i64,
+    pub title: String,
+    pub description: String,
+    pub diskfile: String,
+    pub filename: String,
+    pub folder: String,
+    pub filesize: i64,
+    pub file_type: String,
+    pub date_added: i64,
+    pub user_id: i64,
+}

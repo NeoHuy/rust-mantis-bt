@@ -780,6 +780,67 @@ pub fn render_proj_user_error(ctx: &AuthContext, id: i64, err: &str) -> (StatusC
     )
 }
 
+pub fn render_proj_copy_section(
+    project_id: i64,
+    other_projects: &[crate::models::Project],
+) -> String {
+    if other_projects.is_empty() {
+        return String::new();
+    }
+    let mut opts = String::new();
+    for p in other_projects {
+        opts.push_str(&format!(
+            r#"<option value="{}">{}</option>"#,
+            p.id,
+            html_escape(&p.name)
+        ));
+    }
+
+    let copy_row = |action: &str, label: &str| -> String {
+        format!(
+            r#"<tr>
+                <td class="label-col">{label}</td>
+                <td class="input-col">
+                    <form method="POST" action="{action}/{project_id}" class="flex flex-wrap gap-2 items-center m-0">
+                        <select name="direction" class="!w-auto">
+                            <option value="from">Copy From</option>
+                            <option value="to">Copy To</option>
+                        </select>
+                        <select name="other_project_id" class="!w-auto">{opts}</select>
+                        <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-copy" aria-hidden="true"></i> Copy</button>
+                    </form>
+                </td>
+            </tr>"#,
+            label = label,
+            action = action,
+            project_id = project_id,
+            opts = opts,
+        )
+    };
+
+    format!(
+        r#"<div class="widget-box widget-color-blue2 mt-4">
+            <div class="widget-header">
+                <h4 class="widget-title"><i class="fa fa-copy" aria-hidden="true"></i> Cross-Project Copy Utilities</h4>
+            </div>
+            <div class="widget-body">
+                <div class="table-responsive">
+                    <table class="form-table">
+                        {cats}
+                        {vers}
+                        {users}
+                        {cfs}
+                    </table>
+                </div>
+            </div>
+        </div>"#,
+        cats = copy_row("/manage_proj_copy_categories", "Categories"),
+        vers = copy_row("/manage_proj_copy_versions", "Versions"),
+        users = copy_row("/manage_proj_copy_users", "Project Users"),
+        cfs = copy_row("/manage_proj_copy_custom_fields", "Custom Fields"),
+    )
+}
+
 #[cfg(test)]
 #[path = "projects_test.rs"]
 mod tests;

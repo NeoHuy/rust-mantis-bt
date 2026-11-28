@@ -63,6 +63,7 @@ fn test_require_admin_guard() {
         user,
         active_project_id: 0,
         visible_projects: vec![],
+        impersonator: None,
     };
     assert!(require_admin(&ctx).is_some());
 
@@ -86,6 +87,7 @@ fn test_require_admin_guard() {
         user: admin_user,
         active_project_id: 0,
         visible_projects: vec![],
+        impersonator: None,
     };
     assert!(require_admin(&admin_ctx).is_none());
 }

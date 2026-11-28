@@ -5399,6 +5399,55 @@ table.meta-table th.lbl {{ background: #edf3f4; font-weight: bold; width: 16%; }
     )
 }
 
+pub fn inject_refresh_meta(mut html: Html<String>, refresh_delay: i32) -> Html<String> {
+    if refresh_delay > 0 {
+        let clamped = refresh_delay.clamp(5, 3600);
+        let meta = format!(r#"<meta http-equiv="refresh" content="{}">"#, clamped);
+        if let Some(pos) = html.0.find("</head>") {
+            html.0.insert_str(pos, &format!("    {}\n", meta));
+        }
+    }
+    html
+}
+
+pub fn inject_profile_selector(
+    mut html: Html<String>,
+    profiles: &[crate::models::UserProfile],
+) -> Html<String> {
+    if profiles.is_empty() {
+        return html;
+    }
+    let mut opts = String::from(r#"<option value="0">(Select Profile)</option>"#);
+    for p in profiles {
+        let scope = if p.user_id == 0 { " [Global]" } else { "" };
+        opts.push_str(&format!(
+            r#"<option value="{}" data-platform="{}" data-os="{}" data-os-build="{}">{} / {} / {}{}</option>"#,
+            p.id,
+            html_escape(&p.platform),
+            html_escape(&p.os),
+            html_escape(&p.os_build),
+            html_escape(&p.platform),
+            html_escape(&p.os),
+            html_escape(&p.os_build),
+            scope,
+        ));
+    }
+    let row = format!(
+        r#"<tr>
+                                    <th class="category"><label for="profile_id">Select Profile</label></th>
+                                    <td class="input-col"><select id="profile_id" name="profile_id" data-profile-select class="!w-auto">{}</select></td>
+                                </tr>
+                                "#,
+        opts
+    );
+    let marker = r#"<tr>
+                                    <th class="category"><label for="platform">Platform</label></th>"#;
+    if let Some(pos) = html.0.find(marker) {
+        html.0.insert_str(pos, &row);
+    }
+    html
+}
+
 #[cfg(test)]
 #[path = "bugs_test.rs"]
 mod tests;

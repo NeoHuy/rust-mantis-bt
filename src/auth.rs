@@ -317,6 +317,31 @@ pub struct AuthContext {
     pub user: crate::models::User,
     pub active_project_id: i64,
     pub visible_projects: Vec<(crate::models::Project, usize)>,
+    pub impersonator: Option<crate::models::ImpersonatorInfo>,
+}
+
+pub fn is_safe_local_redirect(path: &str) -> bool {
+    let trimmed = path.trim();
+    trimmed.starts_with('/')
+        && !trimmed.starts_with("//")
+        && !trimmed.contains('\\')
+        && !trimmed.contains("://")
+        && !trimmed.contains('\r')
+        && !trimmed.contains('\n')
+}
+
+pub fn is_admin_reauth_enabled(db: &crate::db::Db) -> bool {
+    if crate::models::env_flag_enabled("MANTIS_ADMIN_REAUTH") {
+        return true;
+    }
+    db.get_effective_config("admin_reauth_enabled", 0, 0)
+        .ok()
+        .flatten()
+        .map(|c| {
+            let v = c.value.trim().to_ascii_lowercase();
+            v == "1" || v == "true"
+        })
+        .unwrap_or(false)
 }
 
 pub fn parse_cookies(headers: &axum::http::HeaderMap) -> std::collections::HashMap<String, String> {
@@ -432,7 +457,36 @@ where
                     }
                 }
             }
+        } else {
+            let pref = db.get_effective_user_pref(user.id, 0);
+            if pref.default_project > 0 {
+                if let Ok(level) = db.effective_access_level(&user, pref.default_project) {
+                    if level > 0 {
+                        active_project_id = pref.default_project;
+                    }
+                }
+            }
         }
+
+        let impersonator = cookies
+            .get("MANTIS_IMPERSONATOR_COOKIE")
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .and_then(|imp_cookie| {
+                db.get_user_by_cookie(imp_cookie)
+                    .ok()
+                    .flatten()
+                    .filter(|imp| {
+                        imp.enabled == 1
+                            && imp.access_level >= crate::models::ACCESS_ADMINISTRATOR
+                            && imp.id != user.id
+                            && !is_session_expired(imp)
+                    })
+                    .map(|imp| crate::models::ImpersonatorInfo {
+                        id: imp.id,
+                        username: imp.username,
+                    })
+            });
 
         let visible_projects = db.list_visible_projects(&user).unwrap_or_default();
 
@@ -440,6 +494,7 @@ where
             user,
             active_project_id,
             visible_projects,
+            impersonator,
         })
     }
 }

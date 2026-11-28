@@ -22,6 +22,7 @@ fn dummy_ctx() -> AuthContext {
         user,
         active_project_id: 0,
         visible_projects: vec![],
+        impersonator: None,
     }
 }
 
@@ -453,6 +454,7 @@ fn test_manage_custom_field_edit_renders_human_readable_type_label() {
         user,
         active_project_id: 0,
         visible_projects: vec![],
+        impersonator: None,
     };
     let cf = CustomField {
         id: 1,
@@ -529,6 +531,7 @@ fn test_custom_fields_views_no_inline_styles_and_wcag_buttons() {
         user,
         active_project_id: 0,
         visible_projects: vec![],
+        impersonator: None,
     };
     let cf = CustomField {
         id: 1,

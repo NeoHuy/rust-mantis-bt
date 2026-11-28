@@ -76,8 +76,44 @@ pub struct SiteRuntimeConfig {
     pub cookie_secure: bool,
     pub upload_fs: bool,
     pub sendgrid_enabled: bool,
+    pub smtp_enabled: bool,
+    pub mail_driver: String,
     pub jira_enabled: bool,
     pub query_token_enabled: bool,
+    pub maintenance_mode: bool,
+    pub maintenance_message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemCheckStatus {
+    Pass,
+    Warn,
+    Fail,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SystemCheckItem {
+    pub name: String,
+    pub status: SystemCheckStatus,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExtendedSiteStats {
+    pub project_files_count: i64,
+    pub revisions_count: i64,
+    pub tokens_count: i64,
+    pub db_size_bytes: i64,
+    pub journal_mode: String,
+    pub quick_check_ok: bool,
+    pub default_admin_password_unchanged: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AttachmentMigrationReport {
+    pub migrated: usize,
+    pub skipped: usize,
+    pub failed: usize,
 }
 
 #[cfg(test)]

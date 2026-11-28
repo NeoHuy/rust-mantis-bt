@@ -373,6 +373,82 @@ pub async fn admin_reauth_middleware(
     next.run(request).await
 }
 
+pub async fn maintenance_mode_middleware(
+    axum::extract::State(db): axum::extract::State<Db>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    if !db.is_maintenance_mode_enabled() {
+        return next.run(request).await;
+    }
+
+    let path = request.uri().path().to_string();
+    let is_allowed_path = path == "/login"
+        || path == "/login_page"
+        || path == "/logout"
+        || path == "/favicon.ico"
+        || path.starts_with("/assets/")
+        || path.starts_with("/fonts/")
+        || path.starts_with("/images/");
+
+    if is_allowed_path {
+        return next.run(request).await;
+    }
+
+    let cookies = crate::auth::parse_cookies(request.headers());
+    let is_admin = cookies
+        .get("MANTIS_STRING_COOKIE")
+        .filter(|s| !s.is_empty())
+        .and_then(|c| db.get_user_by_cookie(c).ok().flatten())
+        .map(|u| {
+            u.enabled == 1
+                && u.access_level >= crate::models::ACCESS_ADMINISTRATOR
+                && !crate::auth::is_session_expired(&u)
+        })
+        .unwrap_or(false);
+
+    if is_admin {
+        return next.run(request).await;
+    }
+
+    let msg = db.get_maintenance_message();
+    if path.starts_with("/api/rest/") || path == "/mcp" || path.starts_with("/mcp/") {
+        return (
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            axum::Json(serde_json::json!({ "error": msg })),
+        )
+            .into_response();
+    }
+
+    let escaped_msg = crate::views::html_escape(&msg);
+    let html = format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Maintenance - MantisBT</title>
+    <link rel="stylesheet" href="/assets/tailwind.css">
+</head>
+<body class="login-layout">
+    <div class="login-container">
+        <div class="login-box">
+            <div class="login-header">Scheduled Maintenance</div>
+            <p class="text-sm text-gray-700 mb-4">{}</p>
+            <div class="login-toolbar"><a href="/login">Administrator Login</a></div>
+        </div>
+    </div>
+</body>
+</html>"#,
+        escaped_msg
+    );
+    (
+        axum::http::StatusCode::SERVICE_UNAVAILABLE,
+        axum::response::Html(html),
+    )
+        .into_response()
+}
+
 pub fn router() -> Router<Db> {
     Router::new()
         .route("/", get(root_handler))
@@ -419,6 +495,10 @@ pub fn build_router(db: Db) -> Router {
         .layer(axum::middleware::from_fn_with_state(
             db.clone(),
             admin_reauth_middleware,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            db.clone(),
+            maintenance_mode_middleware,
         ))
         .with_state(db)
         .merge(mcp_router)

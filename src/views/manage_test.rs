@@ -38,12 +38,13 @@ fn test_render_manage_overview_page_escapes_html_and_shows_error() {
         sendgrid_enabled: false,
         jira_enabled: true,
         query_token_enabled: false,
+        ..Default::default()
     };
     let html = render_manage_overview_page(&ctx, &stats, &runtime, Some("DB <err>")).0;
     assert!(html.contains("DB &lt;err&gt;"));
     assert!(!html.contains("DB <err>"));
     assert!(html.contains("Filesystem (MANTIS_UPLOAD_DIR)"));
-    assert!(html.contains("Disabled (DB Queue Only)"));
+    assert!(html.contains("Queue Only"));
     assert!(html.contains("zebra-odd"));
     assert!(html.contains("zebra-even"));
 }

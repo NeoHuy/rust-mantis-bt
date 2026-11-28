@@ -1626,6 +1626,25 @@ pub fn render_manage_email_queue_page(
     emails: &[EmailMessage],
     msg: Option<&str>,
 ) -> Html<String> {
+    render_manage_email_queue_page_with_transport(
+        ctx,
+        emails,
+        "Queue-only (no SMTP or SendGrid configured)",
+        msg,
+        None,
+    )
+}
+
+pub fn render_manage_email_queue_page_with_transport(
+    ctx: &AuthContext,
+    emails: &[EmailMessage],
+    transport_status: &str,
+    msg: Option<&str>,
+    err: Option<&str>,
+) -> Html<String> {
+    let err_banner = err
+        .map(|e| format!(r#"<div class="flash-error">{}</div>"#, html_escape(e)))
+        .unwrap_or_default();
     let mut rows_html = String::new();
     for (idx, e) in emails.iter().enumerate() {
         let row_cls = if idx % 2 == 0 {
@@ -1660,7 +1679,27 @@ pub fn render_manage_email_queue_page(
     }
 
     let content = format!(
-        r#"<div class="widget-box widget-color-blue2">
+        r#"{err_banner}
+        <div class="widget-box widget-color-blue2 mb-4">
+            <div class="widget-header">
+                <h4 class="widget-title"><i class="fa fa-server" aria-hidden="true"></i> Active Mail Transport</h4>
+            </div>
+            <div class="widget-body flex flex-wrap items-center justify-between gap-3">
+                <div><strong>Transport:</strong> <span class="badge badge-info">{transport}</span></div>
+                <form method="POST" action="/manage_email_test" class="flex flex-wrap gap-2 items-center m-0">
+                    <input type="email" name="to_email" value="{admin_email}" placeholder="Recipient email" class="!w-56">
+                    <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-paper-plane-o" aria-hidden="true"></i> Send Test Email</button>
+                </form>
+            </div>
+        </div>
+        <div class="widget-box widget-color-blue2">"#,
+        err_banner = err_banner,
+        transport = html_escape(transport_status),
+        admin_email = html_escape(&ctx.user.email),
+    );
+    let mut content = content;
+    content.push_str(&format!(
+        r#"
             <div class="widget-header">
                 <h4 class="widget-title"><i class="fa fa-envelope-o" aria-hidden="true"></i> Email Notification Queue ({})</h4>
                 <div class="widget-toolbar">
@@ -1691,7 +1730,7 @@ pub fn render_manage_email_queue_page(
         </div>"#,
         emails.len(),
         rows_html
-    );
+    ));
 
     render_layout("Email Queue", ctx, msg, &content)
 }

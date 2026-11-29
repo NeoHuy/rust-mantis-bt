@@ -352,7 +352,7 @@ pub fn render_layout_with_refresh(
                 {sub_tabs_html}
                 {flash_html}
                 {content}
-            </div>
+            <!-- /.page-container --></div>
             <footer class="mantis-footer">
                 <span>Powered by <strong>MantisBT 2.x</strong> (Rust + SQLite Single-Binary Edition)</span>
                 <span>User: {username} ({role})</span>

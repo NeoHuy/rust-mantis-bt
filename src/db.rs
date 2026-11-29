@@ -10056,6 +10056,76 @@ impl Db {
         Ok(found)
     }
 
+    pub fn verify_reauth_password(&self, user_id: i64, password: &str) -> Result<bool, String> {
+        let user = self
+            .get_user_by_id(user_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "User not found".to_string())?;
+        if user.enabled == 0 {
+            return Ok(false);
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let max_failed_logins = std::env::var("MANTIS_MAX_FAILED_LOGINS")
+            .ok()
+            .and_then(|s| s.trim().parse::<i32>().ok())
+            .map(|v| v.max(1))
+            .unwrap_or(5);
+        let lockout_secs = std::env::var("MANTIS_LOCKOUT_SECS")
+            .ok()
+            .and_then(|s| s.trim().parse::<i64>().ok())
+            .map(|v| v.max(1))
+            .unwrap_or(900);
+
+        let locked_until = self
+            .get_config("login_locked_until", 0, user_id)
+            .ok()
+            .flatten()
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(0);
+
+        if locked_until > now {
+            return Ok(false);
+        } else if locked_until > 0 {
+            let _ = self.set_config("login_locked_until", 0, user_id, "0");
+        }
+
+        let ok = crate::auth::verify_password(password, &user.password);
+        if ok {
+            let conn = self.conn();
+            conn.execute(
+                "UPDATE mantis_user_table SET failed_login_count = 0, last_reauth_at = ?1 WHERE id = ?2",
+                params![now, user_id],
+            )
+            .map_err(|e| e.to_string())?;
+            drop(conn);
+            let _ = self.set_config("login_locked_until", 0, user_id, "0");
+            Ok(true)
+        } else {
+            let conn = self.conn();
+            let new_failed: i32 = conn
+                .query_row(
+                    "UPDATE mantis_user_table SET failed_login_count = failed_login_count + 1 WHERE id = ?1 RETURNING failed_login_count",
+                    params![user_id],
+                    |row| row.get(0),
+                )
+                .unwrap_or(user.failed_login_count.saturating_add(1));
+            drop(conn);
+            if new_failed >= max_failed_logins {
+                let lock_until = now + lockout_secs;
+                let _ = self.set_config("login_locked_until", 0, user_id, &lock_until.to_string());
+                let conn = self.conn();
+                let _ = conn.execute(
+                    "UPDATE mantis_user_table SET failed_login_count = 0 WHERE id = ?1",
+                    params![user_id],
+                );
+            }
+            Ok(false)
+        }
+    }
+
     pub fn update_user_reauth_at(&self, user_id: i64) -> rusqlite::Result<()> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -10111,12 +10181,24 @@ impl Db {
         Ok(())
     }
 
-    pub fn update_user_email_direct(&self, user_id: i64, new_email: &str) -> rusqlite::Result<()> {
+    pub fn update_user_email_direct(&self, user_id: i64, new_email: &str) -> Result<(), String> {
+        let trimmed = new_email.trim();
         let conn = self.conn();
+        let dup: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM mantis_user_table WHERE LOWER(email) = LOWER(?1) AND id != ?2",
+                params![trimmed, user_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if dup > 0 {
+            return Err("That email address is already in use by another account.".to_string());
+        }
         conn.execute(
             "UPDATE mantis_user_table SET email = ?1 WHERE id = ?2",
-            params![new_email.trim(), user_id],
-        )?;
+            params![trimmed, user_id],
+        )
+        .map_err(|e| e.to_string())?;
         Ok(())
     }
 
@@ -10163,6 +10245,10 @@ impl Db {
                AND u.date_created <= ?1
                AND NOT EXISTS (SELECT 1 FROM mantis_bug_table b WHERE b.reporter_id = u.id OR b.handler_id = u.id)
                AND NOT EXISTS (SELECT 1 FROM mantis_bugnote_table n WHERE n.reporter_id = u.id)
+               AND NOT EXISTS (SELECT 1 FROM mantis_project_file_table pf WHERE pf.user_id = u.id)
+               AND NOT EXISTS (SELECT 1 FROM mantis_user_profile_table up WHERE up.user_id = u.id)
+               AND NOT EXISTS (SELECT 1 FROM mantis_bug_monitor_table bm WHERE bm.user_id = u.id)
+               AND NOT EXISTS (SELECT 1 FROM mantis_api_token_table at WHERE at.user_id = u.id)
              ORDER BY u.date_created ASC, u.id ASC",
         )?;
         let rows = stmt.query_map(params![cutoff], Self::map_user_row)?;
@@ -10497,19 +10583,22 @@ impl Db {
 
     pub fn delete_project_file(&self, file_id: i64) -> rusqlite::Result<()> {
         let meta = self.get_project_file_meta(file_id)?;
-        if let Some(m) = meta {
-            if !m.diskfile.is_empty() {
-                if let Ok(dir) = std::env::var("MANTIS_UPLOAD_DIR") {
-                    let path = std::path::Path::new(dir.trim()).join(&m.diskfile);
-                    let _ = std::fs::remove_file(path);
-                }
-            }
-        }
         let conn = self.conn();
-        conn.execute(
+        let deleted = conn.execute(
             "DELETE FROM mantis_project_file_table WHERE id = ?1",
             params![file_id],
         )?;
+        drop(conn);
+        if deleted > 0 {
+            if let Some(m) = meta {
+                if !m.diskfile.is_empty() {
+                    if let Ok(dir) = std::env::var("MANTIS_UPLOAD_DIR") {
+                        let path = std::path::Path::new(dir.trim()).join(&m.diskfile);
+                        let _ = std::fs::remove_file(path);
+                    }
+                }
+            }
+        }
         Ok(())
     }
 }

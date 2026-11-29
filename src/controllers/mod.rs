@@ -348,6 +348,15 @@ pub async fn admin_reauth_middleware(
                         .as_secs() as i64;
                     let last_reauth = db.get_user_reauth_at(user.id).unwrap_or(0);
                     if now.saturating_sub(last_reauth) > 300 {
+                        if request.method() != axum::http::Method::GET
+                            && request.method() != axum::http::Method::HEAD
+                        {
+                            return (
+                                axum::http::StatusCode::FORBIDDEN,
+                                "Administrative re-authentication required. Please reload the page to re-authenticate.",
+                            )
+                                .into_response();
+                        }
                         let return_target = request
                             .uri()
                             .path_and_query()

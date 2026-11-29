@@ -226,7 +226,15 @@ pub async fn signup_submit(State(db): State<Db>, Form(form): Form<SignupForm>) -
 
 pub async fn logout(headers: HeaderMap, State(db): State<Db>) -> Response {
     let cookies = parse_cookies(&headers);
-    if let Some(cookie_str) = cookies.get("MANTIS_STRING_COOKIE") {
+    let imp_token = cookies
+        .get("MANTIS_IMPERSONATOR_COOKIE")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty());
+
+    if let Some(tok) = imp_token {
+        // Consume impersonation token without rotating the target user's real session cookie
+        let _ = db.consume_user_token(tok, "impersonation");
+    } else if let Some(cookie_str) = cookies.get("MANTIS_STRING_COOKIE") {
         if !cookie_str.is_empty() {
             if let Ok(Some(user)) = db.get_user_by_cookie(cookie_str) {
                 let _ = db.rotate_user_cookie(user.id);
@@ -236,12 +244,16 @@ pub async fn logout(headers: HeaderMap, State(db): State<Db>) -> Response {
 
     let clear_auth = make_cookie_header("MANTIS_STRING_COOKIE", "", true, Some(0));
     let clear_proj = make_cookie_header("MANTIS_PROJECT_COOKIE", "", false, Some(0));
+    let clear_imp = make_cookie_header("MANTIS_IMPERSONATOR_COOKIE", "", true, Some(0));
 
     let mut res = Redirect::to("/login").into_response();
     if let Ok(hv) = HeaderValue::from_str(&clear_auth) {
         res.headers_mut().insert(SET_COOKIE, hv);
     }
     if let Ok(hv) = HeaderValue::from_str(&clear_proj) {
+        res.headers_mut().append(SET_COOKIE, hv);
+    }
+    if let Ok(hv) = HeaderValue::from_str(&clear_imp) {
         res.headers_mut().append(SET_COOKIE, hv);
     }
     res
@@ -538,19 +550,19 @@ pub async fn verify_reset(State(db): State<Db>, Form(form): Form<VerifyResetForm
         )
             .into_response();
     }
-    if form.password.len() < 4 {
+    if form.password.len() < 6 {
         return (
             StatusCode::BAD_REQUEST,
             views::auth::render_verify_reset_page(
                 &form.token,
                 None,
-                Some("Password must be at least 4 characters."),
+                Some("Password must be at least 6 characters."),
             ),
         )
             .into_response();
     }
 
-    let token_row = match db.consume_user_token(&form.token, "password_reset") {
+    let token_row = match db.get_valid_user_token(&form.token, "password_reset") {
         Ok(Some(t)) => t,
         _ => {
             return (
@@ -593,6 +605,7 @@ pub async fn verify_reset(State(db): State<Db>, Form(form): Form<VerifyResetForm
 
     match res {
         Ok(_) => {
+            let _ = db.consume_user_token(&form.token, "password_reset");
             let _ = db.unlock_user(token_row.user_id);
             views::auth::render_verify_email_page(
                 Some("Your password has been reset. You may now log in."),
@@ -666,23 +679,23 @@ pub async fn login_reauth(
         .unwrap_or("/manage_overview_page")
         .to_string();
 
-    let stored_pw = ctx.user.password.clone();
+    let db_auth = db.clone();
+    let uid = ctx.user.id;
     let candidate = form.password;
-    let ok =
-        tokio::task::spawn_blocking(move || crate::auth::verify_password(&candidate, &stored_pw))
-            .await
-            .unwrap_or(false);
+    let ok = tokio::task::spawn_blocking(move || db_auth.verify_reauth_password(uid, &candidate))
+        .await
+        .unwrap_or(Ok(false))
+        .unwrap_or(false);
 
     if !ok {
         return Redirect::to(&format!(
             "/login_reauth_page?return={}&err={}",
             crate::controllers::url_encode(&ret),
-            crate::controllers::url_encode("Incorrect password.")
+            crate::controllers::url_encode("Incorrect password or account locked.")
         ))
         .into_response();
     }
 
-    let _ = db.update_user_reauth_at(ctx.user.id);
     Redirect::to(&ret).into_response()
 }
 

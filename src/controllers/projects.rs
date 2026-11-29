@@ -306,9 +306,7 @@ pub async fn manage_proj_edit_page(
     );
     let copy_section = views::projects::render_proj_copy_section(id, &other_projs);
     if !copy_section.is_empty() {
-        if let Some(pos) = html.0.rfind("</div><!-- /.page-content -->") {
-            html.0.insert_str(pos, &copy_section);
-        } else if let Some(pos) = html.0.rfind("</main>") {
+        if let Some(pos) = html.0.rfind("<!-- /.page-container -->") {
             html.0.insert_str(pos, &copy_section);
         }
     }

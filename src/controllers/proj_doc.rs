@@ -302,7 +302,12 @@ pub fn router() -> Router<Db> {
     Router::new()
         .route("/proj_doc_page", get(proj_doc_page))
         .route("/proj_doc_add_page", get(proj_doc_add_page))
-        .route("/proj_doc_add", post(proj_doc_add))
+        .route(
+            "/proj_doc_add",
+            post(proj_doc_add).layer(axum::extract::DefaultBodyLimit::max(
+                max_file_size() + 2 * 1024 * 1024,
+            )),
+        )
         .route("/proj_doc_edit_page/:id", get(proj_doc_edit_page))
         .route("/proj_doc_update/:id", post(proj_doc_update))
         .route("/proj_doc_delete/:id", post(proj_doc_delete))

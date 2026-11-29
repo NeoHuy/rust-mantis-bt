@@ -319,7 +319,7 @@ async fn test_p4_m2_impersonation_prune_user_proj_and_copy() {
     let admin_raw_cookie = db.get_user_by_id(admin_id).unwrap().unwrap().cookie_string;
     let dev_raw_cookie = db.get_user_by_id(dev_id).unwrap().unwrap().cookie_string;
 
-    // Impersonate dev
+    // Impersonate dev (extract server-side impersonation token from Set-Cookie)
     let res = app
         .clone()
         .oneshot(
@@ -336,11 +336,23 @@ async fn test_p4_m2_impersonation_prune_user_proj_and_copy() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    let imp_token = res
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .find_map(|s| {
+            s.strip_prefix("MANTIS_IMPERSONATOR_COOKIE=")
+                .and_then(|rest| rest.split(';').next())
+                .map(|t| t.to_string())
+        })
+        .expect("MANTIS_IMPERSONATOR_COOKIE must be set");
+    assert_ne!(imp_token, admin_raw_cookie);
 
     // With impersonation cookies, /my_view_page shows banner
     let imp_cookies = format!(
         "MANTIS_STRING_COOKIE={}; MANTIS_IMPERSONATOR_COOKIE={}",
-        dev_raw_cookie, admin_raw_cookie
+        dev_raw_cookie, imp_token
     );
     let res = app
         .clone()

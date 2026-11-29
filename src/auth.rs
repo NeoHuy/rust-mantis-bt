@@ -322,12 +322,21 @@ pub struct AuthContext {
 
 pub fn is_safe_local_redirect(path: &str) -> bool {
     let trimmed = path.trim();
-    trimmed.starts_with('/')
-        && !trimmed.starts_with("//")
-        && !trimmed.contains('\\')
-        && !trimmed.contains("://")
-        && !trimmed.contains('\r')
-        && !trimmed.contains('\n')
+    if !trimmed.starts_with('/') {
+        return false;
+    }
+    if trimmed
+        .chars()
+        .any(|c| c.is_ascii_control() || c.is_whitespace())
+    {
+        return false;
+    }
+    if let Some(second) = trimmed.chars().nth(1) {
+        if second == '/' || second == '\\' {
+            return false;
+        }
+    }
+    !trimmed.contains('\\') && !trimmed.contains("://")
 }
 
 pub fn is_admin_reauth_enabled(db: &crate::db::Db) -> bool {
@@ -472,14 +481,21 @@ where
             .get("MANTIS_IMPERSONATOR_COOKIE")
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
-            .and_then(|imp_cookie| {
-                db.get_user_by_cookie(imp_cookie)
+            .and_then(|imp_token| {
+                let tok = db
+                    .get_valid_user_token(imp_token, "impersonation")
+                    .ok()
+                    .flatten()?;
+                let target_id: i64 = tok.payload.trim().parse().ok()?;
+                if target_id != user.id || tok.user_id == user.id {
+                    return None;
+                }
+                db.get_user_by_id(tok.user_id)
                     .ok()
                     .flatten()
                     .filter(|imp| {
                         imp.enabled == 1
                             && imp.access_level >= crate::models::ACCESS_ADMINISTRATOR
-                            && imp.id != user.id
                             && !is_session_expired(imp)
                     })
                     .map(|imp| crate::models::ImpersonatorInfo {

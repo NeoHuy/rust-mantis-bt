@@ -215,9 +215,7 @@ pub async fn manage_user_edit_page(
         &memberships,
         &all_projects,
     );
-    if let Some(pos) = html.0.rfind("</div><!-- /.page-content -->") {
-        html.0.insert_str(pos, &extra);
-    } else if let Some(pos) = html.0.rfind("</main>") {
+    if let Some(pos) = html.0.rfind("<!-- /.page-container -->") {
         html.0.insert_str(pos, &extra);
     }
     html.into_response()
@@ -348,14 +346,27 @@ pub async fn manage_user_impersonate(
     }
 
     let _ = db.touch_last_visit(target.id);
-    let mut res = Redirect::to("/my_view_page").into_response();
     let ttl = crate::auth::session_ttl_secs();
-    let imp_cookie = crate::auth::make_cookie_header(
-        "MANTIS_IMPERSONATOR_COOKIE",
-        &ctx.user.cookie_string,
-        true,
-        Some(ttl),
-    );
+    let imp_token =
+        match db.create_user_token(ctx.user.id, "impersonation", &target.id.to_string(), ttl) {
+            Ok(t) => t,
+            Err(e) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    views::render_error_page(
+                        &ctx,
+                        "Impersonation Error",
+                        Some(&e.to_string()),
+                        "<p>Failed to create impersonation session.</p>",
+                    ),
+                )
+                    .into_response();
+            }
+        };
+
+    let mut res = Redirect::to("/my_view_page").into_response();
+    let imp_cookie =
+        crate::auth::make_cookie_header("MANTIS_IMPERSONATOR_COOKIE", &imp_token, true, Some(ttl));
     let target_cookie = crate::auth::make_cookie_header(
         "MANTIS_STRING_COOKIE",
         &target.cookie_string,
@@ -371,25 +382,34 @@ pub async fn manage_user_impersonate(
     res
 }
 
-pub async fn stop_impersonate(State(db): State<Db>, headers: axum::http::HeaderMap) -> Response {
+pub async fn stop_impersonate(
+    State(db): State<Db>,
+    ctx: AuthContext,
+    headers: axum::http::HeaderMap,
+) -> Response {
     let cookies = crate::auth::parse_cookies(&headers);
-    let imp_cookie = cookies
+    let imp_token = cookies
         .get("MANTIS_IMPERSONATOR_COOKIE")
         .map(|s| s.trim())
         .filter(|s| !s.is_empty());
 
     let mut res = Redirect::to("/manage_user_page").into_response();
-    if let Some(raw_cookie) = imp_cookie {
-        if let Ok(Some(admin)) = db.get_user_by_cookie(raw_cookie) {
-            if admin.enabled == 1 && admin.access_level >= 90 {
-                let restore = crate::auth::make_cookie_header(
-                    "MANTIS_STRING_COOKIE",
-                    &admin.cookie_string,
-                    true,
-                    Some(crate::auth::session_ttl_secs()),
-                );
-                if let Ok(hv) = axum::http::HeaderValue::from_str(&restore) {
-                    res.headers_mut().append(axum::http::header::SET_COOKIE, hv);
+    if let Some(tok_str) = imp_token {
+        if let Ok(Some(tok)) = db.consume_user_token(tok_str, "impersonation") {
+            let target_id: i64 = tok.payload.trim().parse().unwrap_or(0);
+            if target_id == ctx.user.id {
+                if let Ok(Some(admin)) = db.get_user_by_id(tok.user_id) {
+                    if admin.enabled == 1 && admin.access_level >= 90 {
+                        let restore = crate::auth::make_cookie_header(
+                            "MANTIS_STRING_COOKIE",
+                            &admin.cookie_string,
+                            true,
+                            Some(crate::auth::session_ttl_secs()),
+                        );
+                        if let Ok(hv) = axum::http::HeaderValue::from_str(&restore) {
+                            res.headers_mut().append(axum::http::header::SET_COOKIE, hv);
+                        }
+                    }
                 }
             }
         }
@@ -410,7 +430,7 @@ pub async fn manage_user_prune_page(
     if let Some(res) = require_admin(&ctx) {
         return res;
     }
-    let days = q.days.unwrap_or(7).clamp(0, 3650);
+    let days = q.days.unwrap_or(7).clamp(1, 3650);
     let candidates = db.list_prunable_users(days).unwrap_or_default();
     views::users::render_user_prune_page(
         &ctx,
@@ -430,7 +450,7 @@ pub async fn manage_user_prune_submit(
     if let Some(res) = require_admin(&ctx) {
         return res;
     }
-    let days = form.days.unwrap_or(7).clamp(0, 3650);
+    let days = form.days.unwrap_or(7).clamp(1, 3650);
     match db.prune_unused_users(days) {
         Ok(count) => Redirect::to(&format!(
             "/manage_user_prune?days={}&msg=Pruned+{}+unused+account(s)",
@@ -457,7 +477,12 @@ pub async fn manage_user_proj_add(
     if let Some(res) = require_admin(&ctx) {
         return res;
     }
-    let _ = db.set_project_user(form.project_id, id, form.access_level);
+    if crate::models::ALL_ACCESS_LEVELS
+        .iter()
+        .any(|&(lvl, _)| lvl == form.access_level)
+    {
+        let _ = db.set_project_user(form.project_id, id, form.access_level);
+    }
     Redirect::to(&format!("/manage_user_edit_page/{}", id)).into_response()
 }
 

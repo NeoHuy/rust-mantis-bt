@@ -121,7 +121,11 @@ pub async fn account_prefs_update(
         .into_response();
     }
 
-    Redirect::to("/account_prefs_page?msg=Preferences+updated").into_response()
+    Redirect::to(&format!(
+        "/account_prefs_page?project_id={}&msg=Preferences+updated",
+        project_id
+    ))
+    .into_response()
 }
 
 #[derive(Deserialize, Default)]
@@ -136,7 +140,11 @@ pub async fn account_prefs_reset(
 ) -> Response {
     let project_id = form.project_id.unwrap_or(0).max(0);
     let _ = db.delete_user_pref(ctx.user.id, project_id);
-    Redirect::to("/account_prefs_page?msg=Preferences+reset+to+defaults").into_response()
+    Redirect::to(&format!(
+        "/account_prefs_page?project_id={}&msg=Preferences+reset+to+defaults",
+        project_id
+    ))
+    .into_response()
 }
 
 pub async fn account_prof_menu_page(
@@ -219,6 +227,16 @@ pub async fn account_prof_update(
         _ => return crate::views::render_not_found_page(&ctx, "Profile not found."),
     };
     let _ = profile;
+    if form.platform.trim().is_empty()
+        || form.os.trim().is_empty()
+        || form.os_build.trim().is_empty()
+    {
+        return Redirect::to(&format!(
+            "/account_prof_edit_page/{}?err=Platform%2C+OS%2C+and+OS+Version+are+required",
+            id
+        ))
+        .into_response();
+    }
     if let Err(e) = db.update_user_profile(
         id,
         &form.platform,

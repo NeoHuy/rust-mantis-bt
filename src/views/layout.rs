@@ -82,6 +82,7 @@ pub fn render_layout_with_refresh(
         || (title.contains("Profiles") && !title.contains("Global Profiles"));
 
     let is_manage_page = !is_account_page
+        && title != "Project Documentation"
         && (title.contains("Manage")
             || title.contains("Overview")
             || title.contains("Project")

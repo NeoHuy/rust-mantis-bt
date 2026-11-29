@@ -47,3 +47,27 @@ fn test_render_proj_doc_pages_escape_and_no_inline_js() {
     assert!(!html.contains("<script>"));
     assert!(!html.contains("onclick="));
 }
+
+#[test]
+fn test_proj_doc_does_not_trigger_manage_tabs_or_sidebar() {
+    let mut ctx = make_ctx(90);
+    ctx.visible_projects.push((
+        crate::models::Project {
+            id: 1,
+            name: "Alpha".to_string(),
+            status: 10,
+            enabled: 1,
+            view_state: 10,
+            access_min: 10,
+            description: String::new(),
+            category_id: 1,
+            inherit_global: 1,
+        },
+        0,
+    ));
+    let html = render_proj_doc_page(&ctx, 1, "Alpha", &[], true, Some("Uploaded"), None).0;
+    assert!(!html.contains(r#"class="nav-tabs""#));
+    assert!(html.contains(r#"class="flash-message""#));
+    assert!(html.contains(r#"<li class="active"><a href="/proj_doc_page" title="Docs">"#));
+    assert!(!html.contains(r#"<li class="active"><a href="/manage_overview_page">"#));
+}

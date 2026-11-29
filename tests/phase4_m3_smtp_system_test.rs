@@ -183,6 +183,7 @@ async fn test_p4_m3_system_checks_attachment_migration_and_maintenance_mode() {
     assert_eq!(rep_to_disk.failed, 0);
     let meta_disk = db.get_project_file_meta(doc_id).unwrap().unwrap();
     assert!(!meta_disk.diskfile.is_empty());
+    assert_eq!(meta_disk.folder, tmp_dir.to_str().unwrap());
 
     let rep_to_db = db
         .migrate_attachments("disk_to_db", tmp_dir.to_str())
@@ -239,7 +240,50 @@ async fn test_p4_m3_system_checks_attachment_migration_and_maintenance_mode() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
 
-    // Admin bypasses maintenance mode
+    // MCP endpoint also gets 503 JSON during maintenance mode
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/mcp/sse")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    // Non-admin Bearer PAT gets 503 JSON
+    let (_, rep_pat) = db.create_api_token(rep_id, "rep-maint-test").unwrap();
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/rest/issues")
+                .header("authorization", format!("Bearer {}", rep_pat))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    // Admin Bearer PAT bypasses maintenance mode on REST API
+    let (_, admin_pat) = db.create_api_token(admin_id, "admin-maint-test").unwrap();
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/rest/issues")
+                .header("authorization", format!("Bearer {}", admin_pat))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+
+    // Admin cookie bypasses maintenance mode
     let res = app
         .oneshot(
             Request::builder()
@@ -251,4 +295,110 @@ async fn test_p4_m3_system_checks_attachment_migration_and_maintenance_mode() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn test_p4_m3_notification_routing_summary_spoof_resistance() {
+    let db = Db::open_in_memory().unwrap();
+    db.migrate().unwrap();
+
+    let proj_id = db
+        .create_project("SpoofTest", 10, 10, "desc", true)
+        .unwrap();
+    let rep_id = db
+        .create_user(
+            "spoof_rep",
+            "Reporter",
+            "spoof_rep@example.com",
+            "pass1234",
+            ACCESS_REPORTER,
+            true,
+            false,
+        )
+        .unwrap();
+    let dev_id = db
+        .create_user(
+            "spoof_dev",
+            "Developer",
+            "spoof_dev@example.com",
+            "pass1234",
+            55,
+            true,
+            false,
+        )
+        .unwrap();
+    let bug_id = db
+        .create_bug(
+            proj_id,
+            rep_id,
+            1,
+            "New Issue: has been submitted by attacker",
+            "has been submitted",
+            "",
+            "",
+            30,
+            50,
+            10,
+            "",
+            "",
+            "",
+            "",
+            10,
+        )
+        .unwrap();
+    {
+        let conn = db.conn();
+        conn.execute(
+            "UPDATE mantis_bug_table SET handler_id = ?1 WHERE id = ?2",
+            rusqlite::params![dev_id, bug_id],
+        )
+        .unwrap();
+    }
+
+    // Configure matrix: "new" notifies reporter only; "resolved" notifies handler only
+    let mut matrix = EmailNotificationMatrix::default();
+    matrix.events.insert(
+        "new".to_string(),
+        EmailEventRule {
+            reporter: true,
+            handler: false,
+            monitor: false,
+            bugnotes: false,
+            threshold_min: 100,
+            threshold_max: 100,
+        },
+    );
+    matrix.events.insert(
+        "resolved".to_string(),
+        EmailEventRule {
+            reporter: false,
+            handler: true,
+            monitor: false,
+            bugnotes: false,
+            threshold_min: 100,
+            threshold_max: 100,
+        },
+    );
+    db.set_email_notification_matrix(proj_id, 0, &matrix)
+        .unwrap();
+
+    db.flush_email_queue().unwrap();
+
+    // Trigger a "resolved" event whose summary & body contain "new issue" / "has been submitted".
+    // Must route as "resolved" (handler only), NOT spoofed as "new" (reporter).
+    let conn = db.conn();
+    db.notify_bug_event_filtered_with_exclude(
+        &conn,
+        bug_id,
+        10,
+        &[],
+        &[],
+        "[SpoofTest 0000001] Status changed to resolved: New Issue: has been submitted",
+        "Issue has been submitted in description.",
+    );
+    drop(conn);
+
+    let emails = db.list_queued_emails().unwrap();
+    assert_eq!(emails.len(), 1);
+    assert_eq!(emails[0].email, "spoof_dev@example.com");
 }

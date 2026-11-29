@@ -193,10 +193,18 @@ impl SmtpConfig {
         if host.is_empty() {
             return None;
         }
+        let tls_mode = std::env::var("MANTIS_SMTP_TLS")
+            .map(|s| SmtpTlsMode::parse(&s))
+            .unwrap_or(SmtpTlsMode::StartTls);
+        let default_port = match tls_mode {
+            SmtpTlsMode::Tls => 465,
+            SmtpTlsMode::StartTls => 587,
+            SmtpTlsMode::None => 25,
+        };
         let port = std::env::var("MANTIS_SMTP_PORT")
             .ok()
             .and_then(|s| s.trim().parse::<u16>().ok())
-            .unwrap_or(587);
+            .unwrap_or(default_port);
         let username = std::env::var("MANTIS_SMTP_USERNAME")
             .ok()
             .map(|s| s.trim().to_string())
@@ -204,9 +212,6 @@ impl SmtpConfig {
         let password = std::env::var("MANTIS_SMTP_PASSWORD")
             .ok()
             .filter(|s| !s.is_empty());
-        let tls_mode = std::env::var("MANTIS_SMTP_TLS")
-            .map(|s| SmtpTlsMode::parse(&s))
-            .unwrap_or(SmtpTlsMode::StartTls);
         let from_email = std::env::var("MANTIS_SMTP_FROM_EMAIL")
             .ok()
             .map(|s| s.trim().to_string())

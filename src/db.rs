@@ -8240,39 +8240,36 @@ impl Db {
             .collect();
 
         let matrix = Self::query_email_notification_matrix(conn, bug.project_id, 0);
-        let subj_lower = event_subject.to_ascii_lowercase();
-        let body_lower = event_body.to_ascii_lowercase();
-        let event_key =
-            if subj_lower.contains("] new issue") || body_lower.contains("has been submitted") {
-                "new"
-            } else if subj_lower.contains("note added")
-                || subj_lower.contains("bugnote")
-                || body_lower.contains("a new note has been added")
-            {
-                "bugnote"
-            } else if subj_lower.contains("status changed to resolved")
-                || body_lower.contains("has been resolved")
-            {
-                "resolved"
-            } else if subj_lower.contains("status changed to closed")
-                || body_lower.contains("has been closed")
-            {
-                "closed"
-            } else if subj_lower.contains("reopened") || body_lower.contains("reopened") {
-                "reopened"
-            } else if subj_lower.contains("assigned") || body_lower.contains("has been assigned") {
-                "assigned"
-            } else if subj_lower.contains("status changed to feedback") {
-                "feedback"
-            } else if subj_lower.contains("status changed to acknowledged") {
-                "acknowledged"
-            } else if subj_lower.contains("status changed to confirmed") {
-                "confirmed"
-            } else if subj_lower.contains("relationship") {
-                "relationship"
-            } else {
-                "status"
-            };
+        // Match only the fixed verb segment between `] ` and `:` in `event_subject`
+        // so user-controlled bug summaries or descriptions cannot spoof event routing.
+        let subj_verb = event_subject
+            .split_once("] ")
+            .map(|(_, rest)| rest.split(':').next().unwrap_or(rest))
+            .unwrap_or(event_subject)
+            .to_ascii_lowercase();
+        let event_key = if subj_verb.contains("new issue") {
+            "new"
+        } else if subj_verb.contains("note added") || subj_verb.contains("bugnote") {
+            "bugnote"
+        } else if subj_verb.contains("status changed to resolved") {
+            "resolved"
+        } else if subj_verb.contains("status changed to closed") {
+            "closed"
+        } else if subj_verb.contains("reopened") {
+            "reopened"
+        } else if subj_verb.contains("assigned") {
+            "assigned"
+        } else if subj_verb.contains("status changed to feedback") {
+            "feedback"
+        } else if subj_verb.contains("status changed to acknowledged") {
+            "acknowledged"
+        } else if subj_verb.contains("status changed to confirmed") {
+            "confirmed"
+        } else if subj_verb.contains("relationship") {
+            "relationship"
+        } else {
+            "status"
+        };
         let rule = matrix.rule_for(event_key);
 
         let user_wants_email = |u_id: i64| -> bool {
@@ -10888,14 +10885,14 @@ impl Db {
             std::fs::create_dir_all(dir_path)
                 .map_err(|e| format!("Failed to create upload directory: {}", e))?;
 
-            let mut conn = self.conn();
-            for (table, prefix) in [
-                ("mantis_bug_file_table", "bug"),
-                ("mantis_project_file_table", "proj"),
-            ] {
-                let sql = format!("SELECT id, diskfile, content FROM {}", table);
-                let rows: Vec<(i64, String, Vec<u8>)> = {
-                    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+            let mut migrate_table = |select_ids_sql: &str,
+                                     select_content_sql: &str,
+                                     update_sql: &str,
+                                     prefix: &str|
+             -> Result<(), String> {
+                let ids: Vec<(i64, String, i64)> = {
+                    let conn = self.conn();
+                    let mut stmt = conn.prepare(select_ids_sql).map_err(|e| e.to_string())?;
                     let mapped = stmt
                         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
                         .map_err(|e| e.to_string())?;
@@ -10903,8 +10900,22 @@ impl Db {
                         .collect::<rusqlite::Result<Vec<_>>>()
                         .map_err(|e| e.to_string())?
                 };
-                for (id, diskfile, content) in rows {
-                    if !diskfile.is_empty() || content.is_empty() {
+                for (id, diskfile, content_len) in ids {
+                    if !diskfile.is_empty() || content_len <= 0 {
+                        report.skipped += 1;
+                        continue;
+                    }
+                    let content: Vec<u8> = {
+                        let conn = self.conn();
+                        match conn.query_row(select_content_sql, params![id], |r| r.get(0)) {
+                            Ok(b) => b,
+                            Err(_) => {
+                                report.failed += 1;
+                                continue;
+                            }
+                        }
+                    };
+                    if content.is_empty() {
                         report.skipped += 1;
                         continue;
                     }
@@ -10927,26 +10938,40 @@ impl Db {
                         report.failed += 1;
                         continue;
                     }
-                    let upd = format!(
-                        "UPDATE {} SET diskfile = ?1, content = X'' WHERE id = ?2",
-                        table
-                    );
-                    if conn.execute(&upd, params![unique, id]).is_ok() {
+                    let updated = {
+                        let conn = self.conn();
+                        conn.execute(update_sql, params![unique, dir, id]).is_ok()
+                    };
+                    if updated {
                         report.migrated += 1;
                     } else {
                         let _ = std::fs::remove_file(&target);
                         report.failed += 1;
                     }
                 }
-            }
-            let _ = &mut conn;
+                Ok(())
+            };
+
+            migrate_table(
+                "SELECT id, diskfile, LENGTH(content) FROM mantis_bug_file_table",
+                "SELECT content FROM mantis_bug_file_table WHERE id = ?1",
+                "UPDATE mantis_bug_file_table SET diskfile = ?1, folder = ?2, content = X'' WHERE id = ?3",
+                "bug",
+            )?;
+            migrate_table(
+                "SELECT id, diskfile, LENGTH(content) FROM mantis_project_file_table",
+                "SELECT content FROM mantis_project_file_table WHERE id = ?1",
+                "UPDATE mantis_project_file_table SET diskfile = ?1, folder = ?2, content = X'' WHERE id = ?3",
+                "proj",
+            )?;
             Ok(report)
         } else if direction == "disk_to_db" {
-            let mut conn = self.conn();
-            for table in ["mantis_bug_file_table", "mantis_project_file_table"] {
-                let sql = format!("SELECT id, diskfile, content FROM {}", table);
-                let rows: Vec<(i64, String, Vec<u8>)> = {
-                    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+            let mut migrate_table = |select_ids_sql: &str,
+                                     update_sql: &str|
+             -> Result<(), String> {
+                let ids: Vec<(i64, String, i64)> = {
+                    let conn = self.conn();
+                    let mut stmt = conn.prepare(select_ids_sql).map_err(|e| e.to_string())?;
                     let mapped = stmt
                         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
                         .map_err(|e| e.to_string())?;
@@ -10954,9 +10979,14 @@ impl Db {
                         .collect::<rusqlite::Result<Vec<_>>>()
                         .map_err(|e| e.to_string())?
                 };
-                for (id, diskfile, content) in rows {
-                    if diskfile.is_empty() || !content.is_empty() {
+                for (id, diskfile, content_len) in ids {
+                    if diskfile.is_empty() || content_len > 0 {
                         report.skipped += 1;
+                        continue;
+                    }
+                    if diskfile.contains('/') || diskfile.contains('\\') || diskfile.contains("..")
+                    {
+                        report.failed += 1;
                         continue;
                     }
                     let src = dir_path.join(&diskfile);
@@ -10967,19 +10997,28 @@ impl Db {
                             continue;
                         }
                     };
-                    let upd = format!(
-                        "UPDATE {} SET content = ?1, diskfile = '' WHERE id = ?2",
-                        table
-                    );
-                    if conn.execute(&upd, params![bytes, id]).is_ok() {
+                    let updated = {
+                        let conn = self.conn();
+                        conn.execute(update_sql, params![bytes, id]).is_ok()
+                    };
+                    if updated {
                         let _ = std::fs::remove_file(&src);
                         report.migrated += 1;
                     } else {
                         report.failed += 1;
                     }
                 }
-            }
-            let _ = &mut conn;
+                Ok(())
+            };
+
+            migrate_table(
+                "SELECT id, diskfile, LENGTH(content) FROM mantis_bug_file_table",
+                "UPDATE mantis_bug_file_table SET content = ?1, diskfile = '', folder = '' WHERE id = ?2",
+            )?;
+            migrate_table(
+                "SELECT id, diskfile, LENGTH(content) FROM mantis_project_file_table",
+                "UPDATE mantis_project_file_table SET content = ?1, diskfile = '', folder = '' WHERE id = ?2",
+            )?;
             Ok(report)
         } else {
             Err("Invalid migration direction.".to_string())

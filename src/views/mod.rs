@@ -322,6 +322,37 @@ pub fn render_manage_tabs(ctx: &AuthContext, active_tab: &str) -> String {
     html
 }
 
+/// Render the 503 Maintenance Mode HTML page.
+pub fn render_maintenance_page(message: &str) -> Response {
+    let escaped_msg = html_escape(message);
+    let html = format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Maintenance - MantisBT</title>
+    <link rel="stylesheet" href="/assets/tailwind.css">
+</head>
+<body class="login-layout">
+    <div class="login-container">
+        <div class="login-box">
+            <div class="login-header">Scheduled Maintenance</div>
+            <p class="text-sm text-gray-700 mb-4">{}</p>
+            <div class="login-toolbar"><a href="/login">Administrator Login</a></div>
+        </div>
+    </div>
+</body>
+</html>"#,
+        escaped_msg
+    );
+    (
+        axum::http::StatusCode::SERVICE_UNAVAILABLE,
+        axum::response::Html(html),
+    )
+        .into_response()
+}
+
 #[cfg(test)]
 #[path = "views_test.rs"]
 mod tests;

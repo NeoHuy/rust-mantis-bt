@@ -396,7 +396,7 @@ pub async fn maintenance_mode_middleware(
     }
 
     let cookies = crate::auth::parse_cookies(request.headers());
-    let is_admin = cookies
+    let is_cookie_admin = cookies
         .get("MANTIS_STRING_COOKIE")
         .filter(|s| !s.is_empty())
         .and_then(|c| db.get_user_by_cookie(c).ok().flatten())
@@ -407,7 +407,18 @@ pub async fn maintenance_mode_middleware(
         })
         .unwrap_or(false);
 
-    if is_admin {
+    let is_bearer_admin = !is_cookie_admin
+        && request
+            .headers()
+            .get(axum::http::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .map(crate::auth::extract_bearer_token)
+            .filter(|t| !t.is_empty())
+            .and_then(|token| db.authenticate_api_token(token).ok().flatten())
+            .map(|u| u.enabled == 1 && u.access_level >= crate::models::ACCESS_ADMINISTRATOR)
+            .unwrap_or(false);
+
+    if is_cookie_admin || is_bearer_admin {
         return next.run(request).await;
     }
 
@@ -420,33 +431,7 @@ pub async fn maintenance_mode_middleware(
             .into_response();
     }
 
-    let escaped_msg = crate::views::html_escape(&msg);
-    let html = format!(
-        r#"<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Maintenance - MantisBT</title>
-    <link rel="stylesheet" href="/assets/tailwind.css">
-</head>
-<body class="login-layout">
-    <div class="login-container">
-        <div class="login-box">
-            <div class="login-header">Scheduled Maintenance</div>
-            <p class="text-sm text-gray-700 mb-4">{}</p>
-            <div class="login-toolbar"><a href="/login">Administrator Login</a></div>
-        </div>
-    </div>
-</body>
-</html>"#,
-        escaped_msg
-    );
-    (
-        axum::http::StatusCode::SERVICE_UNAVAILABLE,
-        axum::response::Html(html),
-    )
-        .into_response()
+    crate::views::render_maintenance_page(&msg)
 }
 
 pub fn router() -> Router<Db> {
@@ -496,12 +481,12 @@ pub fn build_router(db: Db) -> Router {
             db.clone(),
             admin_reauth_middleware,
         ))
+        .with_state(db.clone())
+        .merge(mcp_router)
         .layer(axum::middleware::from_fn_with_state(
-            db.clone(),
+            db,
             maintenance_mode_middleware,
         ))
-        .with_state(db)
-        .merge(mcp_router)
         .layer(axum::middleware::from_fn(security_headers_middleware))
 }
 

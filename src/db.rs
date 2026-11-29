@@ -10056,6 +10056,44 @@ impl Db {
         Ok(found)
     }
 
+    pub fn has_recent_user_token(
+        &self,
+        user_id: i64,
+        purpose: &str,
+        within_secs: i64,
+    ) -> rusqlite::Result<bool> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let cutoff = now.saturating_sub(within_secs.max(1));
+        let conn = self.conn();
+        let exists: i64 = conn
+            .query_row(
+                "SELECT EXISTS(
+                    SELECT 1 FROM mantis_user_token_table
+                    WHERE user_id = ?1 AND purpose = ?2 AND used_at = 0 AND date_created >= ?3
+                )",
+                params![user_id, purpose, cutoff],
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+        Ok(exists != 0)
+    }
+
+    pub fn invalidate_user_tokens(&self, user_id: i64, purpose: &str) -> rusqlite::Result<()> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let conn = self.conn();
+        conn.execute(
+            "UPDATE mantis_user_token_table SET used_at = ?1 WHERE user_id = ?2 AND purpose = ?3 AND used_at = 0",
+            params![now, user_id, purpose],
+        )?;
+        Ok(())
+    }
+
     pub fn verify_reauth_password(&self, user_id: i64, password: &str) -> Result<bool, String> {
         let user = self
             .get_user_by_id(user_id)

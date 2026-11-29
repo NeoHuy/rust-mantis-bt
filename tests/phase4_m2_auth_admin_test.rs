@@ -143,7 +143,22 @@ async fn test_p4_m2_lost_password_anti_enumeration_and_reset() {
     let body_known = response_text(res_known).await;
     assert_eq!(body_unknown, body_known);
 
-    // Extract token from queued email
+    // Immediate second request is throttled (no duplicate reset email)
+    let res_throttled = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/lost_pwd")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from("identifier=reset@example.com"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_throttled.status(), StatusCode::OK);
+
+    // Extract token from queued email (still only 1 email due to rate limit)
     let emails = db.list_queued_emails().unwrap();
     assert_eq!(emails.len(), 1);
     let token = emails[0]
@@ -348,11 +363,21 @@ async fn test_p4_m2_impersonation_prune_user_proj_and_copy() {
         })
         .expect("MANTIS_IMPERSONATOR_COOKIE must be set");
     assert_ne!(imp_token, admin_raw_cookie);
+    let leaked_target_cookie = res
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .any(|s| s.contains(&dev_raw_cookie));
+    assert!(
+        !leaked_target_cookie,
+        "target's real session cookie must never be handed out"
+    );
 
-    // With impersonation cookies, /my_view_page shows banner
+    // With admin session cookie + impersonation token, /my_view_page swaps to dev and shows banner
     let imp_cookies = format!(
         "MANTIS_STRING_COOKIE={}; MANTIS_IMPERSONATOR_COOKIE={}",
-        dev_raw_cookie, imp_token
+        admin_raw_cookie, imp_token
     );
     let res = app
         .clone()

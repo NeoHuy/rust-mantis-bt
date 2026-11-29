@@ -444,7 +444,7 @@ where
             }
         };
 
-        let user = match db.get_user_by_cookie(cookie_string) {
+        let mut user = match db.get_user_by_cookie(cookie_string) {
             Ok(Some(u)) if u.enabled == 1 => u,
             _ => {
                 return Err(axum::response::Redirect::to("/login").into_response());
@@ -453,6 +453,37 @@ where
 
         if is_session_expired(&user) {
             return Err(axum::response::Redirect::to("/login").into_response());
+        }
+
+        let mut impersonator = None;
+        if user.access_level >= crate::models::ACCESS_ADMINISTRATOR {
+            if let Some(imp_token) = cookies
+                .get("MANTIS_IMPERSONATOR_COOKIE")
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+            {
+                if let Ok(Some(tok)) = db.get_valid_user_token(imp_token, "impersonation") {
+                    if tok.user_id == user.id {
+                        if let Ok(target_id) = tok.payload.trim().parse::<i64>() {
+                            if target_id != user.id {
+                                if let Ok(Some(target)) = db.get_user_by_id(target_id) {
+                                    if target.enabled == 1
+                                        && !(target.access_level
+                                            >= crate::models::ACCESS_ADMINISTRATOR
+                                            && target.protected == 1)
+                                    {
+                                        impersonator = Some(crate::models::ImpersonatorInfo {
+                                            id: user.id,
+                                            username: user.username.clone(),
+                                        });
+                                        user = target;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         let mut active_project_id = 0;
@@ -476,33 +507,6 @@ where
                 }
             }
         }
-
-        let impersonator = cookies
-            .get("MANTIS_IMPERSONATOR_COOKIE")
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty())
-            .and_then(|imp_token| {
-                let tok = db
-                    .get_valid_user_token(imp_token, "impersonation")
-                    .ok()
-                    .flatten()?;
-                let target_id: i64 = tok.payload.trim().parse().ok()?;
-                if target_id != user.id || tok.user_id == user.id {
-                    return None;
-                }
-                db.get_user_by_id(tok.user_id)
-                    .ok()
-                    .flatten()
-                    .filter(|imp| {
-                        imp.enabled == 1
-                            && imp.access_level >= crate::models::ACCESS_ADMINISTRATOR
-                            && !is_session_expired(imp)
-                    })
-                    .map(|imp| crate::models::ImpersonatorInfo {
-                        id: imp.id,
-                        username: imp.username,
-                    })
-            });
 
         let visible_projects = db.list_visible_projects(&user).unwrap_or_default();
 

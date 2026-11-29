@@ -183,19 +183,49 @@ pub async fn signup_submit(State(db): State<Db>, Form(form): Form<SignupForm>) -
                 .unwrap_or(false);
 
             if require_verify && !user.email.trim().is_empty() {
-                let _ = db.set_user_enabled(user.id, false);
-                if let Ok(raw_token) = db.create_user_token(user.id, "email_verify", "", 86400) {
-                    let link = format!(
-                        "{}/verify_email?token={}",
-                        db.base_url().trim_end_matches('/'),
-                        crate::controllers::url_encode(&raw_token)
-                    );
-                    let body = format!(
-                        "Hello {},\n\nPlease verify your email address by visiting:\n{}\n",
-                        user.username, link
-                    );
-                    let _ =
-                        db.queue_direct_email(&user.email, "Verify your MantisBT account", &body);
+                if let Err(e) = db.set_user_enabled(user.id, false) {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        views::auth::render_verify_email_page(
+                            None,
+                            Some(&format!("Failed to initialize email verification: {}", e)),
+                        ),
+                    )
+                        .into_response();
+                }
+                let raw_token = match db.create_user_token(user.id, "email_verify", "", 86400) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        return (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            views::auth::render_verify_email_page(
+                                None,
+                                Some(&format!("Failed to create verification token: {}", e)),
+                            ),
+                        )
+                            .into_response();
+                    }
+                };
+                let link = format!(
+                    "{}/verify_email?token={}",
+                    db.base_url().trim_end_matches('/'),
+                    crate::controllers::url_encode(&raw_token)
+                );
+                let body = format!(
+                    "Hello {},\n\nPlease verify your email address by visiting:\n{}\n",
+                    user.username, link
+                );
+                if let Err(e) =
+                    db.queue_direct_email(&user.email, "Verify your MantisBT account", &body)
+                {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        views::auth::render_verify_email_page(
+                            None,
+                            Some(&format!("Failed to queue verification email: {}", e)),
+                        ),
+                    )
+                        .into_response();
                 }
                 return views::auth::render_verify_email_page(
                     Some("Account created. Please check your email for a verification link before logging in."),
@@ -232,9 +262,9 @@ pub async fn logout(headers: HeaderMap, State(db): State<Db>) -> Response {
         .filter(|s| !s.is_empty());
 
     if let Some(tok) = imp_token {
-        // Consume impersonation token without rotating the target user's real session cookie
         let _ = db.consume_user_token(tok, "impersonation");
-    } else if let Some(cookie_str) = cookies.get("MANTIS_STRING_COOKIE") {
+    }
+    if let Some(cookie_str) = cookies.get("MANTIS_STRING_COOKIE") {
         if !cookie_str.is_empty() {
             if let Ok(Some(user)) = db.get_user_by_cookie(cookie_str) {
                 let _ = db.rotate_user_cookie(user.id);
@@ -494,7 +524,10 @@ pub async fn lost_pwd(State(db): State<Db>, Form(form): Form<LostPwdForm>) -> Re
             .flatten()
             .or_else(|| db.get_user_by_email_case_insensitive(ident).ok().flatten());
         if let Some(user) = user_opt {
-            if user.enabled == 1 && !user.email.trim().is_empty() {
+            let throttled = db
+                .has_recent_user_token(user.id, "password_reset", 120)
+                .unwrap_or(false);
+            if user.enabled == 1 && !user.email.trim().is_empty() && !throttled {
                 if let Ok(raw_token) = db.create_user_token(user.id, "password_reset", "", 3600) {
                     let link = format!(
                         "{}/verify_reset_page?token={}",
@@ -562,7 +595,7 @@ pub async fn verify_reset(State(db): State<Db>, Form(form): Form<VerifyResetForm
             .into_response();
     }
 
-    let token_row = match db.get_valid_user_token(&form.token, "password_reset") {
+    let token_row = match db.consume_user_token(&form.token, "password_reset") {
         Ok(Some(t)) => t,
         _ => {
             return (
@@ -605,7 +638,7 @@ pub async fn verify_reset(State(db): State<Db>, Form(form): Form<VerifyResetForm
 
     match res {
         Ok(_) => {
-            let _ = db.consume_user_token(&form.token, "password_reset");
+            let _ = db.invalidate_user_tokens(token_row.user_id, "password_reset");
             let _ = db.unlock_user(token_row.user_id);
             views::auth::render_verify_email_page(
                 Some("Your password has been reset. You may now log in."),

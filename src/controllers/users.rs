@@ -367,16 +367,7 @@ pub async fn manage_user_impersonate(
     let mut res = Redirect::to("/my_view_page").into_response();
     let imp_cookie =
         crate::auth::make_cookie_header("MANTIS_IMPERSONATOR_COOKIE", &imp_token, true, Some(ttl));
-    let target_cookie = crate::auth::make_cookie_header(
-        "MANTIS_STRING_COOKIE",
-        &target.cookie_string,
-        true,
-        Some(ttl),
-    );
     if let Ok(hv) = axum::http::HeaderValue::from_str(&imp_cookie) {
-        res.headers_mut().append(axum::http::header::SET_COOKIE, hv);
-    }
-    if let Ok(hv) = axum::http::HeaderValue::from_str(&target_cookie) {
         res.headers_mut().append(axum::http::header::SET_COOKIE, hv);
     }
     res
@@ -384,7 +375,7 @@ pub async fn manage_user_impersonate(
 
 pub async fn stop_impersonate(
     State(db): State<Db>,
-    ctx: AuthContext,
+    _ctx: AuthContext,
     headers: axum::http::HeaderMap,
 ) -> Response {
     let cookies = crate::auth::parse_cookies(&headers);
@@ -395,24 +386,7 @@ pub async fn stop_impersonate(
 
     let mut res = Redirect::to("/manage_user_page").into_response();
     if let Some(tok_str) = imp_token {
-        if let Ok(Some(tok)) = db.consume_user_token(tok_str, "impersonation") {
-            let target_id: i64 = tok.payload.trim().parse().unwrap_or(0);
-            if target_id == ctx.user.id {
-                if let Ok(Some(admin)) = db.get_user_by_id(tok.user_id) {
-                    if admin.enabled == 1 && admin.access_level >= 90 {
-                        let restore = crate::auth::make_cookie_header(
-                            "MANTIS_STRING_COOKIE",
-                            &admin.cookie_string,
-                            true,
-                            Some(crate::auth::session_ttl_secs()),
-                        );
-                        if let Ok(hv) = axum::http::HeaderValue::from_str(&restore) {
-                            res.headers_mut().append(axum::http::header::SET_COOKIE, hv);
-                        }
-                    }
-                }
-            }
-        }
+        let _ = db.consume_user_token(tok_str, "impersonation");
     }
     let clear_imp =
         crate::auth::make_cookie_header("MANTIS_IMPERSONATOR_COOKIE", "", true, Some(0));

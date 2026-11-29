@@ -3057,7 +3057,9 @@ pub async fn bug_actiongroup(
 
         let res = match action {
             "CLOSE" => {
-                if eff >= transitions.min_access_for_status(bug.status, 90, &thresholds) {
+                if !transitions.is_transition_allowed(bug.status, 90) {
+                    Err("Workflow transition not allowed".to_string())
+                } else if eff >= transitions.min_access_for_status(bug.status, 90, &thresholds) {
                     let resolution = if bug.resolution > 10 {
                         bug.resolution
                     } else {
@@ -3069,7 +3071,9 @@ pub async fn bug_actiongroup(
                 }
             }
             "RESOLVE" => {
-                if eff >= transitions.min_access_for_status(bug.status, 80, &thresholds) {
+                if !transitions.is_transition_allowed(bug.status, 80) {
+                    Err("Workflow transition not allowed".to_string())
+                } else if eff >= transitions.min_access_for_status(bug.status, 80, &thresholds) {
                     let resolution = form_map
                         .get("resolution")
                         .and_then(|s| s.parse::<i32>().ok())
@@ -3215,6 +3219,8 @@ pub async fn bug_actiongroup(
                     .unwrap_or(0);
                 if ![10, 20, 30, 40, 50, 80, 90].contains(&target_status) {
                     Err("Invalid status".to_string())
+                } else if !transitions.is_transition_allowed(bug.status, target_status) {
+                    Err("Workflow transition not allowed".to_string())
                 } else {
                     let allowed = eff
                         >= transitions.min_access_for_status(

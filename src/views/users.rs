@@ -409,7 +409,7 @@ pub fn render_user_prune_page(
     err: Option<&str>,
 ) -> Html<String> {
     let msg_html = msg
-        .map(|m| format!(r#"<div class="flash-msg">{}</div>"#, html_escape(m)))
+        .map(|m| format!(r#"<div class="flash-message">{}</div>"#, html_escape(m)))
         .unwrap_or_default();
     let err_html = err
         .map(|e| format!(r#"<div class="flash-error">{}</div>"#, html_escape(e)))

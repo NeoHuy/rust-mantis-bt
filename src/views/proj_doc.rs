@@ -8,7 +8,7 @@ fn render_flash(msg: Option<&str>, err: Option<&str>) -> String {
     if let Some(m) = msg {
         if !m.trim().is_empty() {
             out.push_str(&format!(
-                r#"<div class="flash-msg">{}</div>"#,
+                r#"<div class="flash-message">{}</div>"#,
                 html_escape(m)
             ));
         }

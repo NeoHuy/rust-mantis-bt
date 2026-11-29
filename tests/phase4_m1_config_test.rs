@@ -353,6 +353,7 @@ async fn test_p4_m1_workflow_transitions_and_blocking_dependency_enforcement() {
 
     // View page status dropdown reflects custom transitions
     let res = app
+        .clone()
         .oneshot(
             Request::builder()
                 .uri(format!("/view_bug_page/{}", blocker_id))
@@ -363,4 +364,96 @@ async fn test_p4_m1_workflow_transitions_and_blocking_dependency_enforcement() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
+
+    // H1: Reporter cannot change status (10 -> 20) on someone else's bug
+    let other_bug = db
+        .create_bug(
+            pid,
+            admin_id,
+            1,
+            "Other bug",
+            "Desc",
+            "",
+            "",
+            30,
+            50,
+            10,
+            "",
+            "",
+            "",
+            "",
+            10,
+        )
+        .unwrap();
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/bug_change_status/{}", other_bug))
+                .header("cookie", &rep_cookie)
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from("new_status=20"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+
+    // H2 & M1: Stricter delete_bug = 90 and close_bug = 90 enforced across REST and bulk actions
+    let mgr_id = db
+        .create_user(
+            "wf_mgr",
+            "Mgr",
+            "wfm@example.com",
+            "pass1234",
+            ACCESS_MANAGER,
+            true,
+            false,
+        )
+        .unwrap();
+    let mgr_cookie = format!(
+        "MANTIS_STRING_COOKIE={}; MANTIS_PROJECT_COOKIE={}",
+        db.get_user_by_id(mgr_id).unwrap().unwrap().cookie_string,
+        pid
+    );
+    let (_tok, mgr_pat) = db.create_api_token(mgr_id, "mgr-pat").unwrap();
+
+    let strict_th = WorkflowThresholds {
+        delete_bug: ACCESS_ADMINISTRATOR,
+        close_bug: ACCESS_ADMINISTRATOR,
+        ..Default::default()
+    };
+    db.set_workflow_thresholds(pid, 0, &strict_th).unwrap();
+
+    // Manager cannot close via /bug_change_status when close_bug = 90
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/bug_change_status/{}", other_bug))
+                .header("cookie", &mgr_cookie)
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from("new_status=90&resolution=20"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+
+    // Manager cannot delete via REST DELETE when delete_bug = 90
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/rest/issues/{}", other_bug))
+                .header("authorization", format!("Bearer {}", mgr_pat))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
 }

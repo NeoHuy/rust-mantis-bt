@@ -2567,8 +2567,16 @@ pub async fn update_bug(
 
     let handler_id = get_single_val(&form_map, "handler_id").and_then(|v| v.parse::<i64>().ok());
     if let Some(hid) = handler_id {
-        if hid != bug.handler_id && eff < 55 {
-            return forbidden(&ctx, "Developer access required to assign issues.");
+        if hid != bug.handler_id && eff < thresholds.assign_bug {
+            return forbidden(&ctx, "Insufficient access to assign issues.");
+        }
+    }
+
+    let req_view_state =
+        get_single_val(&form_map, "view_state").and_then(|v| v.parse::<i32>().ok());
+    if let Some(vs) = req_view_state {
+        if vs != bug.view_state && eff < thresholds.set_view_status {
+            return forbidden(&ctx, "Insufficient access to change issue view status.");
         }
     }
 
@@ -3010,10 +3018,12 @@ pub async fn bug_actiongroup(
             skipped += 1;
             continue;
         }
+        let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
+        let transitions = db.get_workflow_transitions(bug.project_id, 0);
 
         let res = match action {
             "CLOSE" => {
-                if eff >= 70 {
+                if eff >= transitions.min_access_for_status(bug.status, 90, &thresholds) {
                     let resolution = if bug.resolution > 10 {
                         bug.resolution
                     } else {
@@ -3025,7 +3035,7 @@ pub async fn bug_actiongroup(
                 }
             }
             "RESOLVE" => {
-                if eff >= 55 {
+                if eff >= transitions.min_access_for_status(bug.status, 80, &thresholds) {
                     let resolution = form_map
                         .get("resolution")
                         .and_then(|s| s.parse::<i32>().ok())
@@ -3037,7 +3047,7 @@ pub async fn bug_actiongroup(
                 }
             }
             "ASSIGN" => {
-                if eff >= 55 {
+                if eff >= thresholds.assign_bug {
                     let handler_id = form_map
                         .get("handler_id")
                         .and_then(|s| s.parse::<i64>().ok())
@@ -3051,8 +3061,8 @@ pub async fn bug_actiongroup(
                                     let target_eff = db
                                         .effective_access_level(&target_user, bug.project_id)
                                         .unwrap_or(0);
-                                    if target_eff < 55 {
-                                        Err("Assigned user does not have Developer access on this project".to_string())
+                                    if target_eff < thresholds.handle_bug {
+                                        Err("Assigned user does not have handle_bug access on this project".to_string())
                                     } else {
                                         db.assign_bug(bug.id, ctx.user.id, handler_id)
                                     }
@@ -3069,14 +3079,14 @@ pub async fn bug_actiongroup(
                 }
             }
             "DELETE" => {
-                if eff >= 70 {
+                if eff >= thresholds.delete_bug {
                     db.delete_bug(bug.id).map_err(|e| e.to_string())
                 } else {
                     Err("Permission denied".to_string())
                 }
             }
             "MOVE" => {
-                if eff >= 55 {
+                if eff >= thresholds.move_bug {
                     let target_project_id = form_map
                         .get("target_project_id")
                         .and_then(|s| s.parse::<i64>().ok())
@@ -3084,7 +3094,8 @@ pub async fn bug_actiongroup(
                     let target_eff = db
                         .effective_access_level(&ctx.user, target_project_id)
                         .unwrap_or(0);
-                    if target_eff >= 25 {
+                    let target_thresholds = db.get_workflow_thresholds(target_project_id, 0);
+                    if target_eff >= target_thresholds.report_bug {
                         db.move_bug(bug.id, ctx.user.id, target_project_id)
                     } else {
                         Err("Permission denied on target project".to_string())
@@ -3101,7 +3112,8 @@ pub async fn bug_actiongroup(
                 let target_eff = db
                     .effective_access_level(&ctx.user, target_project_id)
                     .unwrap_or(0);
-                if target_eff >= 25 {
+                let target_thresholds = db.get_workflow_thresholds(target_project_id, 0);
+                if target_eff >= target_thresholds.report_bug {
                     // Intentionally do NOT re-notify historical @mentions copied from the source issue during bulk cloning.
                     db.clone_bug(
                         bug.id,
@@ -3117,7 +3129,7 @@ pub async fn bug_actiongroup(
                 }
             }
             "UP_PRIOR" => {
-                if eff >= 40 {
+                if eff >= thresholds.update_bug {
                     let new_priority = form_map
                         .get("priority")
                         .and_then(|s| s.parse::<i32>().ok())
@@ -3140,7 +3152,7 @@ pub async fn bug_actiongroup(
                 }
             }
             "UP_SEV" => {
-                if eff >= 40 {
+                if eff >= thresholds.update_bug {
                     let new_severity = form_map
                         .get("severity")
                         .and_then(|s| s.parse::<i32>().ok())
@@ -3170,16 +3182,12 @@ pub async fn bug_actiongroup(
                 if ![10, 20, 30, 40, 50, 80, 90].contains(&target_status) {
                     Err("Invalid status".to_string())
                 } else {
-                    // Moving to Closed (90) requires eff >= 70
-                    // Moving to Resolved (80) requires eff >= 55
-                    // Reopening a bug that is currently resolved or closed (status >= 80) to < 80 requires eff >= 55
-                    let allowed = if target_status == 90 {
-                        eff >= 70
-                    } else if target_status == 80 || (bug.status >= 80 && target_status < 80) {
-                        eff >= 55
-                    } else {
-                        eff >= 40
-                    };
+                    let allowed = eff
+                        >= transitions.min_access_for_status(
+                            bug.status,
+                            target_status,
+                            &thresholds,
+                        );
                     if allowed {
                         let resolution = if target_status == 80 {
                             form_map
@@ -3547,7 +3555,8 @@ pub async fn bug_monitor_add(
     let eff = db
         .effective_access_level(&ctx.user, bug.project_id)
         .unwrap_or(0);
-    if !Db::can_view_bug(ctx.user.id, eff, &bug) {
+    let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
+    if !Db::can_view_bug(ctx.user.id, eff, &bug) || eff < thresholds.monitor_bug {
         return forbidden(&ctx, "Insufficient access to monitor this issue.");
     }
 
@@ -3696,6 +3705,12 @@ pub async fn bug_change_status(
 
     let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
     let transitions = db.get_workflow_transitions(bug.project_id, 0);
+    if eff < thresholds.update_bug_status {
+        return forbidden(
+            &ctx,
+            "Insufficient access level for this status transition.",
+        );
+    }
     if !transitions.is_transition_allowed(bug.status, new_status) {
         return Redirect::to(&format!(
             "/view_bug_page/{}?err={}",

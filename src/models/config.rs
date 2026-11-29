@@ -245,17 +245,20 @@ pub struct WorkflowTransitions {
 impl Default for WorkflowTransitions {
     fn default() -> Self {
         let mut transitions = BTreeMap::new();
-        transitions.insert(10, vec![20, 30, 40, 50, 80, 90]);
-        transitions.insert(20, vec![10, 30, 40, 50, 80, 90]);
-        transitions.insert(30, vec![20, 40, 50, 80, 90]);
-        transitions.insert(40, vec![20, 50, 80, 90]);
-        transitions.insert(50, vec![20, 30, 40, 80, 90]);
-        transitions.insert(80, vec![20, 50, 90]);
+        let all_open_and_close = [10, 20, 30, 40, 50, 80, 90];
+        for s in [10, 20, 30, 40, 50, 80] {
+            let targets: Vec<i32> = all_open_and_close
+                .iter()
+                .copied()
+                .filter(|&t| t != s)
+                .collect();
+            transitions.insert(s, targets);
+        }
         transitions.insert(90, vec![20]);
 
         let mut status_min_access = BTreeMap::new();
-        status_min_access.insert(10, crate::models::ACCESS_REPORTER);
-        status_min_access.insert(20, crate::models::ACCESS_REPORTER);
+        status_min_access.insert(10, crate::models::ACCESS_UPDATER);
+        status_min_access.insert(20, crate::models::ACCESS_UPDATER);
         status_min_access.insert(30, crate::models::ACCESS_UPDATER);
         status_min_access.insert(40, crate::models::ACCESS_UPDATER);
         status_min_access.insert(50, crate::models::ACCESS_UPDATER);
@@ -287,21 +290,20 @@ impl WorkflowTransitions {
         to_status: i32,
         thresholds: &WorkflowThresholds,
     ) -> i32 {
-        if let Some(&lvl) = self.status_min_access.get(&to_status) {
-            // If reopening from resolved/closed to an active status, respect reopen_bug threshold too
-            if from_status >= 80 && to_status < 80 {
-                return lvl.max(thresholds.reopen_bug);
-            }
-            return lvl;
-        }
-        if to_status == 90 {
-            thresholds.close_bug
-        } else if to_status == 80 {
-            thresholds.resolve_bug
-        } else if from_status >= 80 {
-            thresholds.reopen_bug
+        let base = if let Some(&lvl) = self.status_min_access.get(&to_status) {
+            lvl
         } else {
             thresholds.update_bug_status
+        };
+        if to_status == 90 {
+            base.max(thresholds.close_bug)
+        } else if to_status == 80 {
+            base.max(thresholds.resolve_bug)
+        } else if from_status >= 80 && to_status < 80 {
+            base.max(thresholds.reopen_bug)
+                .max(thresholds.update_bug_status)
+        } else {
+            base.max(thresholds.update_bug_status)
         }
     }
 }

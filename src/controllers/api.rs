@@ -695,7 +695,10 @@ pub async fn rest_update_issue(
         )
             .into_response();
     }
-    let can_edit = eff >= 40 || (eff >= 25 && bug.reporter_id == auth.user.id);
+    let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
+    let transitions = db.get_workflow_transitions(bug.project_id, 0);
+    let can_edit = eff >= thresholds.update_bug
+        || (eff >= thresholds.report_bug && bug.reporter_id == auth.user.id);
     if !can_edit {
         return (
             StatusCode::FORBIDDEN,
@@ -706,10 +709,10 @@ pub async fn rest_update_issue(
 
     let handler_id = payload.handler.and_then(|h| h.id);
     if let Some(hid) = handler_id {
-        if hid != bug.handler_id && eff < 55 {
+        if hid != bug.handler_id && eff < thresholds.assign_bug {
             return (
                 StatusCode::FORBIDDEN,
-                Json(json!({ "message": "Developer access required to assign issues" })),
+                Json(json!({ "message": "Insufficient access to assign issues" })),
             )
                 .into_response();
         }
@@ -723,25 +726,21 @@ pub async fn rest_update_issue(
         .filter(|&new_st| new_st != bug.status);
 
     if let Some(new_st) = requested_status_change {
-        if bug.status == 90 && new_st != 20 && new_st != 90 {
+        if !transitions.is_transition_allowed(bug.status, new_st) {
             return (
                 StatusCode::BAD_REQUEST,
                 Json(json!({
-                    "message": "Closed bug can only be reopened to feedback (status 20)"
+                    "message": "Status transition is not allowed by workflow configuration"
                 })),
             )
                 .into_response();
         }
-        let is_reporter_reopen =
-            bug.status == 80 && new_st == 20 && eff >= 25 && bug.reporter_id == auth.user.id;
+        let is_reporter_reopen = bug.status == 80
+            && new_st == 20
+            && eff >= thresholds.report_bug
+            && bug.reporter_id == auth.user.id;
         if !is_reporter_reopen {
-            let required_level = if new_st == 90 {
-                70
-            } else if new_st == 80 || bug.status >= 80 {
-                55
-            } else {
-                40
-            };
+            let required_level = transitions.min_access_for_status(bug.status, new_st, &thresholds);
             if eff < required_level {
                 return (
                     StatusCode::FORBIDDEN,
@@ -869,10 +868,11 @@ pub async fn rest_delete_issue(
     let eff = db
         .effective_access_level(&auth.user, bug.project_id)
         .unwrap_or(0);
-    if eff < 70 {
+    let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
+    if eff < thresholds.delete_bug {
         return (
             StatusCode::FORBIDDEN,
-            Json(json!({ "message": "Manager access required to delete issues" })),
+            Json(json!({ "message": "Insufficient access to delete issues" })),
         )
             .into_response();
     }
@@ -908,19 +908,20 @@ pub async fn rest_add_issue_note(
     let eff = db
         .effective_access_level(&auth.user, bug.project_id)
         .unwrap_or(0);
-    if eff < 25 || !Db::can_view_bug(auth.user.id, eff, &bug) {
+    let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
+    if eff < thresholds.bugnote_add || !Db::can_view_bug(auth.user.id, eff, &bug) {
         return (
             StatusCode::FORBIDDEN,
-            Json(json!({ "message": "Reporter access required to add bugnotes" })),
+            Json(json!({ "message": "Insufficient access to add bugnotes" })),
         )
             .into_response();
     }
 
     let vs = payload.view_state.and_then(|v| v.id).unwrap_or(10) as i32;
-    if vs == 50 && eff < 55 {
+    if vs == 50 && eff < thresholds.view_private_bugnote {
         return (
             StatusCode::FORBIDDEN,
-            Json(json!({ "message": "Developer access required to add private bugnotes" })),
+            Json(json!({ "message": "Insufficient access to add private bugnotes" })),
         )
             .into_response();
     }

@@ -3654,7 +3654,7 @@ impl Db {
         }
 
         if (new_status == 80 || new_status == 90)
-            && bug.status < 80
+            && bug.status != new_status
             && !transitions.allow_close_with_open_children
         {
             let blockers =

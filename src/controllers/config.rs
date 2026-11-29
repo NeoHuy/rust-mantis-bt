@@ -335,16 +335,22 @@ pub async fn manage_config_email_set(
         .into_response();
     }
 
+    let valid_levels: Vec<i32> = ALL_ACCESS_LEVELS.iter().map(|&(l, _)| l).collect();
     let mut events = BTreeMap::new();
     for &(event_key, _) in EMAIL_NOTIFICATION_EVENTS {
         let threshold_min = form_map
             .get(&format!("email_{}_min", event_key))
             .and_then(|v| v.parse::<i32>().ok())
+            .filter(|lvl| *lvl == 100 || valid_levels.contains(lvl))
             .unwrap_or(100);
-        let threshold_max = form_map
+        let mut threshold_max = form_map
             .get(&format!("email_{}_max", event_key))
             .and_then(|v| v.parse::<i32>().ok())
+            .filter(|lvl| valid_levels.contains(lvl))
             .unwrap_or(90);
+        if threshold_min <= 90 && threshold_max < threshold_min {
+            threshold_max = threshold_min;
+        }
         let rule = EmailEventRule {
             reporter: form_map.contains_key(&format!("email_{}_reporter", event_key)),
             handler: form_map.contains_key(&format!("email_{}_handler", event_key)),

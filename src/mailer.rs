@@ -292,11 +292,19 @@ impl SmtpMailer {
             .map_err(|e| format!("Failed to build SMTP message: {}", e))
     }
 
-    pub async fn send(&self, to_email: &str, subject: &str, body: &str) -> Result<(), String> {
+    fn build_transport(
+        &self,
+    ) -> Result<lettre::AsyncSmtpTransport<lettre::Tokio1Executor>, String> {
         use lettre::transport::smtp::authentication::Credentials;
-        use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
+        use lettre::{AsyncSmtpTransport, Tokio1Executor};
 
-        let msg = self.build_message(to_email, subject, body)?;
+        if self.config.tls_mode == SmtpTlsMode::None
+            && (self.config.username.is_some() || self.config.password.is_some())
+        {
+            eprintln!(
+                "[mailer] WARNING: SMTP credentials are configured with MANTIS_SMTP_TLS=none (unencrypted AUTH)."
+            );
+        }
 
         let mut builder = match self.config.tls_mode {
             SmtpTlsMode::StartTls => {
@@ -315,7 +323,14 @@ impl SmtpMailer {
             builder = builder.credentials(Credentials::new(u.clone(), p.clone()));
         }
 
-        let transport = builder.build();
+        Ok(builder.build())
+    }
+
+    pub async fn send(&self, to_email: &str, subject: &str, body: &str) -> Result<(), String> {
+        use lettre::AsyncTransport;
+
+        let msg = self.build_message(to_email, subject, body)?;
+        let transport = self.build_transport()?;
         transport
             .send(msg)
             .await
@@ -324,13 +339,30 @@ impl SmtpMailer {
     }
 
     pub async fn dispatch_pending_queue(&self, db: &Db) -> Result<usize, String> {
+        use lettre::AsyncTransport;
+
         let emails = db
             .list_queued_emails()
             .map_err(|e| format!("Database query error: {}", e))?;
+        if emails.is_empty() {
+            return Ok(0);
+        }
 
+        let transport = self.build_transport()?;
         let mut sent_count = 0;
         for item in emails {
-            match self.send(&item.email, &item.subject, &item.body).await {
+            let msg = match self.build_message(&item.email, &item.subject, &item.body) {
+                Ok(m) => m,
+                Err(e) => {
+                    eprintln!(
+                        "[mailer] Dropping permanently invalid SMTP email ID {} ({}): {}",
+                        item.email_id, item.email, e
+                    );
+                    let _ = db.delete_queued_email(item.email_id);
+                    continue;
+                }
+            };
+            match transport.send(msg).await {
                 Ok(_) => {
                     if let Err(e) = db.delete_queued_email(item.email_id) {
                         eprintln!(

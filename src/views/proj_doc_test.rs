@@ -22,6 +22,7 @@ fn make_ctx(access_level: i32) -> AuthContext {
         active_project_id: 1,
         visible_projects: vec![],
         impersonator: None,
+        maintenance_mode: false,
     }
 }
 

@@ -53,6 +53,7 @@ fn test_render_layout_authenticated_admin_shell() {
         active_project_id: 42,
         visible_projects: vec![(proj, 0)],
         impersonator: None,
+        maintenance_mode: false,
     };
 
     let out = render_layout(
@@ -118,6 +119,7 @@ fn test_render_layout_reporter_hides_admin_and_billing_items() {
         active_project_id: 0,
         visible_projects: vec![],
         impersonator: None,
+        maintenance_mode: false,
     };
 
     let out = render_layout("My View", &ctx, None, "<p>Dashboard</p>");
@@ -141,9 +143,32 @@ fn test_render_account_tabs_and_manage_columns_layout() {
         active_project_id: 0,
         visible_projects: vec![],
         impersonator: None,
+        maintenance_mode: false,
     };
     let html = render_layout("Manage Columns", &ctx, None, "<p>Cols</p>").0;
     assert!(html.contains(r#"class="sub-nav-tabs""#));
     assert!(html.contains(r#"href="/account_manage_columns_page" class="active""#));
     assert!(!html.contains(r#"class="nav-tabs""#));
+}
+
+#[test]
+fn test_render_layout_maintenance_mode_banner() {
+    let mut ctx = AuthContext {
+        user: make_test_user(90),
+        active_project_id: 0,
+        visible_projects: vec![],
+        impersonator: None,
+        maintenance_mode: false,
+    };
+    let html_off = render_layout("My View", &ctx, None, "<p>Body</p>").0;
+    assert!(!html_off.contains("Maintenance Mode is currently ACTIVE"));
+
+    ctx.maintenance_mode = true;
+    let html_on = render_layout("My View", &ctx, None, "<p>Body</p>").0;
+    assert!(html_on.contains("Maintenance Mode is currently ACTIVE"));
+    assert!(html_on.contains(r#"href="/manage_overview_page""#));
+
+    ctx.user = make_test_user(25);
+    let html_non_admin = render_layout("My View", &ctx, None, "<p>Body</p>").0;
+    assert!(!html_non_admin.contains("Maintenance Mode is currently ACTIVE"));
 }

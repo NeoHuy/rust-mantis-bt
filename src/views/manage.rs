@@ -33,7 +33,7 @@ pub fn render_manage_overview_page_extended(
     err: Option<&str>,
 ) -> Html<String> {
     let msg_banner = msg
-        .map(|m| format!(r#"<div class="flash-msg">{}</div>"#, html_escape(m)))
+        .map(|m| format!(r#"<div class="flash-message">{}</div>"#, html_escape(m)))
         .unwrap_or_default();
     let err_banner = err
         .map(|e| format!(r#"<div class="flash-error">{}</div>"#, html_escape(e)))

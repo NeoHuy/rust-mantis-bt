@@ -22,6 +22,7 @@ fn test_render_manage_overview_page_escapes_html_and_shows_error() {
         active_project_id: 0,
         visible_projects: vec![],
         impersonator: None,
+        maintenance_mode: false,
     };
     let stats = SiteOverviewStats {
         projects_count: 3,

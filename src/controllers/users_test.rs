@@ -64,6 +64,7 @@ fn test_require_admin_guard() {
         active_project_id: 0,
         visible_projects: vec![],
         impersonator: None,
+        maintenance_mode: false,
     };
     assert!(require_admin(&ctx).is_some());
 
@@ -88,6 +89,7 @@ fn test_require_admin_guard() {
         active_project_id: 0,
         visible_projects: vec![],
         impersonator: None,
+        maintenance_mode: false,
     };
     assert!(require_admin(&admin_ctx).is_none());
 }

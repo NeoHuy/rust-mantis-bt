@@ -318,6 +318,7 @@ pub struct AuthContext {
     pub active_project_id: i64,
     pub visible_projects: Vec<(crate::models::Project, usize)>,
     pub impersonator: Option<crate::models::ImpersonatorInfo>,
+    pub maintenance_mode: bool,
 }
 
 pub fn is_safe_local_redirect(path: &str) -> bool {
@@ -509,12 +510,14 @@ where
         }
 
         let visible_projects = db.list_visible_projects(&user).unwrap_or_default();
+        let maintenance_mode = db.is_maintenance_mode_enabled();
 
         Ok(AuthContext {
             user,
             active_project_id,
             visible_projects,
             impersonator,
+            maintenance_mode,
         })
     }
 }

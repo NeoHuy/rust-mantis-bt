@@ -210,6 +210,15 @@ pub fn render_layout_with_refresh(
         ""
     };
 
+    let maintenance_banner = if ctx.maintenance_mode && ctx.user.access_level >= 90 {
+        r#"<div class="bg-red-50 border border-red-300 text-red-900 px-4 py-2 mb-3 rounded flex items-center justify-between gap-2 text-xs font-bold">
+            <span><i class="fa fa-wrench" aria-hidden="true"></i> Maintenance Mode is currently ACTIVE (non-administrators receive HTTP 503).</span>
+            <a href="/manage_overview_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-sliders" aria-hidden="true"></i> Manage Maintenance Mode</a>
+        </div>"#
+    } else {
+        ""
+    };
+
     let impersonation_banner = match &ctx.impersonator {
         Some(imp) => format!(
             r#"<div class="bg-amber-100 border border-amber-400 text-amber-900 px-4 py-2 mb-3 rounded flex items-center justify-between gap-2 text-xs font-bold">
@@ -235,7 +244,10 @@ pub fn render_layout_with_refresh(
         Some(msg) => format!(r#"<div class="flash-message">{}</div>"#, html_escape(msg)),
         None => String::new(),
     };
-    let flash_html = format!("{}{}", impersonation_banner, flash_html);
+    let flash_html = format!(
+        "{}{}{}",
+        maintenance_banner, impersonation_banner, flash_html
+    );
 
     let csrf_token = crate::auth::csrf_token_for_session(&ctx.user.cookie_string);
     let asset_ver = env!("CARGO_PKG_VERSION");

@@ -182,7 +182,7 @@ pub async fn manage_user_create(
 
 #[derive(Deserialize, Default)]
 pub struct UserEditFlashQuery {
-    pub msg: Option<String>,
+    pub flash: Option<String>,
 }
 
 pub async fn manage_user_edit_page(
@@ -212,7 +212,12 @@ pub async fn manage_user_edit_page(
         }
     };
 
-    let flash = q.msg.as_deref().filter(|s| !s.trim().is_empty());
+    let flash = match q.flash.as_deref() {
+        Some("proj_added") => Some("Project assigned to user."),
+        Some("proj_removed") => Some("Project removed from user."),
+        Some("proj_error") => Some("Failed to update user project assignment."),
+        _ => None,
+    };
     let mut html = views::users::render_user_edit_page_with_flash(&ctx, &target_user, flash);
     let memberships = db.list_user_project_memberships(id).unwrap_or_default();
     let all_projects = db.list_all_projects().unwrap_or_default();
@@ -462,14 +467,14 @@ pub async fn manage_user_proj_add(
         .iter()
         .any(|&(lvl, _)| lvl == form.access_level)
     {
-        let _ = db.set_project_user(form.project_id, id, form.access_level);
-        return Redirect::to(&format!(
-            "/manage_user_edit_page/{}?msg=Project+assigned+to+user.",
-            id
-        ))
-        .into_response();
+        let code = match db.set_project_user(form.project_id, id, form.access_level) {
+            Ok(_) => "proj_added",
+            Err(_) => "proj_error",
+        };
+        return Redirect::to(&format!("/manage_user_edit_page/{}?flash={}", id, code))
+            .into_response();
     }
-    Redirect::to(&format!("/manage_user_edit_page/{}", id)).into_response()
+    Redirect::to(&format!("/manage_user_edit_page/{}?flash=proj_error", id)).into_response()
 }
 
 pub async fn manage_user_proj_remove(
@@ -480,12 +485,11 @@ pub async fn manage_user_proj_remove(
     if let Some(res) = require_admin(&ctx) {
         return res;
     }
-    let _ = db.remove_project_user(project_id, id);
-    Redirect::to(&format!(
-        "/manage_user_edit_page/{}?msg=Project+removed+from+user.",
-        id
-    ))
-    .into_response()
+    let code = match db.remove_project_user(project_id, id) {
+        Ok(_) => "proj_removed",
+        Err(_) => "proj_error",
+    };
+    Redirect::to(&format!("/manage_user_edit_page/{}?flash={}", id, code)).into_response()
 }
 
 #[cfg(test)]

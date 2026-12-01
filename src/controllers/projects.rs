@@ -228,7 +228,8 @@ pub async fn manage_proj_create(
 
 #[derive(Deserialize, Default)]
 pub struct ProjEditFlashQuery {
-    pub msg: Option<String>,
+    pub flash: Option<String>,
+    pub n: Option<usize>,
 }
 
 pub async fn manage_proj_edit_page(
@@ -300,7 +301,10 @@ pub async fn manage_proj_edit_page(
         })
         .collect();
 
-    let flash = q.msg.as_deref().filter(|s| !s.trim().is_empty());
+    let flash_owned = match q.flash.as_deref() {
+        Some("copied") => Some(format!("Copied {} item(s) successfully.", q.n.unwrap_or(0))),
+        _ => None,
+    };
     let mut html = views::projects::render_proj_edit_page_with_flash(
         &ctx,
         &project,
@@ -310,7 +314,7 @@ pub async fn manage_proj_edit_page(
         &versions,
         &proj_users,
         &all_users,
-        flash,
+        flash_owned.as_deref(),
     );
     let copy_section = views::projects::render_proj_copy_section(id, &other_projs);
     if !copy_section.is_empty() {
@@ -614,9 +618,8 @@ where
 
     match op(db, src_pid, dst_pid) {
         Ok(count) => Redirect::to(&format!(
-            "/manage_proj_edit_page/{}?msg={}",
-            id,
-            crate::controllers::url_encode(&format!("Copied {} item(s) successfully.", count))
+            "/manage_proj_edit_page/{}?flash=copied&n={}",
+            id, count
         ))
         .into_response(),
         Err(e) => views::projects::render_proj_user_error(ctx, id, &e.to_string()).into_response(),

@@ -216,11 +216,17 @@ async fn test_p4_m3_system_checks_attachment_migration_and_maintenance_mode() {
             rusqlite::params![bug_id, null_diskfile, admin_id],
         )
         .unwrap();
+        conn.execute(
+            "INSERT INTO mantis_bug_file_table (bug_id, title, description, diskfile, filename, folder, filesize, file_type, date_added, content, user_id)
+             VALUES (?1, '', '', '', 'empty_null_test.txt', '', 0, 'text/plain', 0, NULL, ?2)",
+            rusqlite::params![bug_id, admin_id],
+        )
+        .unwrap();
     }
     let rep_skip_null = db
         .migrate_attachments("db_to_disk", tmp_dir.to_str())
         .unwrap();
-    assert_eq!(rep_skip_null.skipped, 2);
+    assert_eq!(rep_skip_null.skipped, 3);
     assert_eq!(rep_skip_null.failed, 0);
 
     let rep_to_db = db

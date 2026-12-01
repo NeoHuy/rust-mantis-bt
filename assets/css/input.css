@@ -2013,6 +2013,41 @@
   }
 }
 
+@media (max-width: 480px) {
+  .navbar-toggle {
+    padding: 0 6px;
+  }
+
+  .navbar-brand {
+    padding: 0 6px;
+    font-size: 14px;
+  }
+
+  .navbar-brand .brand-logo {
+    width: 20px;
+    height: 20px;
+  }
+
+  .nav-dropdown-toggle {
+    padding: 0 6px;
+    font-size: 12px;
+  }
+
+  .nav-dropdown-toggle .active-project-label {
+    max-width: 60px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nav-dropdown-toggle .user-info {
+    max-width: 52px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 /* ================================================================
    Print Stylesheet
    ================================================================ */

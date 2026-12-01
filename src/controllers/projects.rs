@@ -2,7 +2,7 @@ use crate::auth::AuthContext;
 use crate::controllers::parse_bool;
 use crate::db::Db;
 use crate::views;
-use axum::extract::{Form, Path, State};
+use axum::extract::{Form, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
@@ -226,10 +226,16 @@ pub async fn manage_proj_create(
     }
 }
 
+#[derive(Deserialize, Default)]
+pub struct ProjEditFlashQuery {
+    pub msg: Option<String>,
+}
+
 pub async fn manage_proj_edit_page(
     State(db): State<Db>,
     ctx: AuthContext,
     Path(id): Path<i64>,
+    Query(q): Query<ProjEditFlashQuery>,
 ) -> Response {
     if let Some(res) = require_manager(&ctx) {
         return res;
@@ -294,7 +300,8 @@ pub async fn manage_proj_edit_page(
         })
         .collect();
 
-    let mut html = views::projects::render_proj_edit_page(
+    let flash = q.msg.as_deref().filter(|s| !s.trim().is_empty());
+    let mut html = views::projects::render_proj_edit_page_with_flash(
         &ctx,
         &project,
         &subprojects,
@@ -303,6 +310,7 @@ pub async fn manage_proj_edit_page(
         &versions,
         &proj_users,
         &all_users,
+        flash,
     );
     let copy_section = views::projects::render_proj_copy_section(id, &other_projs);
     if !copy_section.is_empty() {
@@ -605,7 +613,12 @@ where
     };
 
     match op(db, src_pid, dst_pid) {
-        Ok(_) => Redirect::to(&format!("/manage_proj_edit_page/{}", id)).into_response(),
+        Ok(count) => Redirect::to(&format!(
+            "/manage_proj_edit_page/{}?msg={}",
+            id,
+            crate::controllers::url_encode(&format!("Copied {} item(s) successfully.", count))
+        ))
+        .into_response(),
         Err(e) => views::projects::render_proj_user_error(ctx, id, &e.to_string()).into_response(),
     }
 }

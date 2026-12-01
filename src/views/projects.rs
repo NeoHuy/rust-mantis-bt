@@ -232,6 +232,31 @@ pub fn render_proj_edit_page(
     proj_users: &[(User, i32)],
     all_users: &[User],
 ) -> Html<String> {
+    render_proj_edit_page_with_flash(
+        ctx,
+        project,
+        subprojects,
+        candidate_subprojs,
+        direct_cats,
+        versions,
+        proj_users,
+        all_users,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_proj_edit_page_with_flash(
+    ctx: &AuthContext,
+    project: &Project,
+    subprojects: &[(Project, bool)],
+    candidate_subprojs: &[Project],
+    direct_cats: &[(Category, String)],
+    versions: &[ProjectVersion],
+    proj_users: &[(User, i32)],
+    all_users: &[User],
+    flash: Option<&str>,
+) -> Html<String> {
     let mut subproj_rows = String::new();
     for (idx, (child, inherit_parent)) in subprojects.iter().enumerate() {
         let row_class = if idx % 2 == 0 {
@@ -676,7 +701,7 @@ pub fn render_proj_edit_page(
         user_select_opts
     );
 
-    render_layout("Edit Project", ctx, None, &content)
+    render_layout("Edit Project", ctx, flash, &content)
 }
 
 pub fn render_proj_create_error(ctx: &AuthContext, err: &str) -> (StatusCode, Html<String>) {

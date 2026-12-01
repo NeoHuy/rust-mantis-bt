@@ -185,10 +185,48 @@ async fn test_p4_m3_system_checks_attachment_migration_and_maintenance_mode() {
     assert!(!meta_disk.diskfile.is_empty());
     assert_eq!(meta_disk.folder, tmp_dir.to_str().unwrap());
 
+    // Regression check: rows in mantis_bug_file_table uploaded when MANTIS_UPLOAD_DIR is set
+    // have content = NULL. Both db_to_disk (skip) and disk_to_db (migrate) must handle it cleanly.
+    let bug_id = db
+        .create_bug(
+            pid,
+            admin_id,
+            1,
+            "Null content bug",
+            "Desc",
+            "",
+            "",
+            30,
+            50,
+            10,
+            "",
+            "",
+            "",
+            "",
+            10,
+        )
+        .unwrap();
+    let null_diskfile = "bug_null_test.txt";
+    std::fs::write(tmp_dir.join(null_diskfile), b"disk-only-bytes").unwrap();
+    {
+        let conn = db.conn();
+        conn.execute(
+            "INSERT INTO mantis_bug_file_table (bug_id, title, description, diskfile, filename, folder, filesize, file_type, date_added, content, user_id)
+             VALUES (?1, '', '', ?2, 'null_test.txt', '', 15, 'text/plain', 0, NULL, ?3)",
+            rusqlite::params![bug_id, null_diskfile, admin_id],
+        )
+        .unwrap();
+    }
+    let rep_skip_null = db
+        .migrate_attachments("db_to_disk", tmp_dir.to_str())
+        .unwrap();
+    assert_eq!(rep_skip_null.skipped, 2);
+    assert_eq!(rep_skip_null.failed, 0);
+
     let rep_to_db = db
         .migrate_attachments("disk_to_db", tmp_dir.to_str())
         .unwrap();
-    assert_eq!(rep_to_db.migrated, 1);
+    assert_eq!(rep_to_db.migrated, 2);
     assert_eq!(rep_to_db.failed, 0);
     let (meta_db, bytes) = db.get_project_file_content(doc_id).unwrap().unwrap();
     assert!(meta_db.diskfile.is_empty());

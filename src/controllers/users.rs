@@ -180,10 +180,16 @@ pub async fn manage_user_create(
     }
 }
 
+#[derive(Deserialize, Default)]
+pub struct UserEditFlashQuery {
+    pub msg: Option<String>,
+}
+
 pub async fn manage_user_edit_page(
     State(db): State<Db>,
     ctx: AuthContext,
     Path(id): Path<i64>,
+    Query(q): Query<UserEditFlashQuery>,
 ) -> Response {
     if let Some(res) = require_admin(&ctx) {
         return res;
@@ -206,7 +212,8 @@ pub async fn manage_user_edit_page(
         }
     };
 
-    let mut html = views::users::render_user_edit_page(&ctx, &target_user);
+    let flash = q.msg.as_deref().filter(|s| !s.trim().is_empty());
+    let mut html = views::users::render_user_edit_page_with_flash(&ctx, &target_user, flash);
     let memberships = db.list_user_project_memberships(id).unwrap_or_default();
     let all_projects = db.list_all_projects().unwrap_or_default();
     let extra = views::users::render_user_edit_extra_sections(
@@ -456,6 +463,11 @@ pub async fn manage_user_proj_add(
         .any(|&(lvl, _)| lvl == form.access_level)
     {
         let _ = db.set_project_user(form.project_id, id, form.access_level);
+        return Redirect::to(&format!(
+            "/manage_user_edit_page/{}?msg=Project+assigned+to+user.",
+            id
+        ))
+        .into_response();
     }
     Redirect::to(&format!("/manage_user_edit_page/{}", id)).into_response()
 }
@@ -469,7 +481,11 @@ pub async fn manage_user_proj_remove(
         return res;
     }
     let _ = db.remove_project_user(project_id, id);
-    Redirect::to(&format!("/manage_user_edit_page/{}", id)).into_response()
+    Redirect::to(&format!(
+        "/manage_user_edit_page/{}?msg=Project+removed+from+user.",
+        id
+    ))
+    .into_response()
 }
 
 #[cfg(test)]

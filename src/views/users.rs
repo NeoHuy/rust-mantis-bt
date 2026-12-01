@@ -246,6 +246,14 @@ pub fn render_user_create_page(ctx: &AuthContext) -> Html<String> {
 }
 
 pub fn render_user_edit_page(ctx: &AuthContext, target_user: &User) -> Html<String> {
+    render_user_edit_page_with_flash(ctx, target_user, None)
+}
+
+pub fn render_user_edit_page_with_flash(
+    ctx: &AuthContext,
+    target_user: &User,
+    flash: Option<&str>,
+) -> Html<String> {
     let levels = [10, 25, 40, 55, 70, 90];
     let mut level_opts = String::new();
     for lvl in levels {
@@ -357,7 +365,7 @@ pub fn render_user_edit_page(ctx: &AuthContext, target_user: &User) -> Html<Stri
         delete_btn,
     );
 
-    render_layout("Edit User", ctx, None, &content)
+    render_layout("Edit User", ctx, flash, &content)
 }
 
 pub fn render_user_create_error(ctx: &AuthContext, err: &str) -> (StatusCode, Html<String>) {

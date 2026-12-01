@@ -10953,14 +10953,14 @@ impl Db {
             };
 
             migrate_table(
-                "SELECT id, diskfile, LENGTH(content) FROM mantis_bug_file_table",
-                "SELECT content FROM mantis_bug_file_table WHERE id = ?1",
+                "SELECT id, diskfile, COALESCE(LENGTH(content), 0) FROM mantis_bug_file_table",
+                "SELECT COALESCE(content, X'') FROM mantis_bug_file_table WHERE id = ?1",
                 "UPDATE mantis_bug_file_table SET diskfile = ?1, folder = ?2, content = X'' WHERE id = ?3",
                 "bug",
             )?;
             migrate_table(
-                "SELECT id, diskfile, LENGTH(content) FROM mantis_project_file_table",
-                "SELECT content FROM mantis_project_file_table WHERE id = ?1",
+                "SELECT id, diskfile, COALESCE(LENGTH(content), 0) FROM mantis_project_file_table",
+                "SELECT COALESCE(content, X'') FROM mantis_project_file_table WHERE id = ?1",
                 "UPDATE mantis_project_file_table SET diskfile = ?1, folder = ?2, content = X'' WHERE id = ?3",
                 "proj",
             )?;
@@ -11012,11 +11012,11 @@ impl Db {
             };
 
             migrate_table(
-                "SELECT id, diskfile, LENGTH(content) FROM mantis_bug_file_table",
+                "SELECT id, diskfile, COALESCE(LENGTH(content), 0) FROM mantis_bug_file_table",
                 "UPDATE mantis_bug_file_table SET content = ?1, diskfile = '', folder = '' WHERE id = ?2",
             )?;
             migrate_table(
-                "SELECT id, diskfile, LENGTH(content) FROM mantis_project_file_table",
+                "SELECT id, diskfile, COALESCE(LENGTH(content), 0) FROM mantis_project_file_table",
                 "UPDATE mantis_project_file_table SET content = ?1, diskfile = '', folder = '' WHERE id = ?2",
             )?;
             Ok(report)

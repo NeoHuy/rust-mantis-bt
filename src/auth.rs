@@ -510,7 +510,9 @@ where
         }
 
         let visible_projects = db.list_visible_projects(&user).unwrap_or_default();
-        let maintenance_mode = db.is_maintenance_mode_enabled();
+        let is_real_admin =
+            user.access_level >= crate::models::ACCESS_ADMINISTRATOR || impersonator.is_some();
+        let maintenance_mode = is_real_admin && db.is_maintenance_mode_enabled();
 
         Ok(AuthContext {
             user,

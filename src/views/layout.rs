@@ -210,7 +210,9 @@ pub fn render_layout_with_refresh(
         ""
     };
 
-    let maintenance_banner = if ctx.maintenance_mode && ctx.user.access_level >= 90 {
+    let is_real_admin =
+        ctx.user.access_level >= crate::models::ACCESS_ADMINISTRATOR || ctx.impersonator.is_some();
+    let maintenance_banner = if ctx.maintenance_mode && is_real_admin {
         r#"<div class="bg-red-50 border border-red-300 text-red-900 px-4 py-2 mb-3 rounded flex items-center justify-between gap-2 text-xs font-bold">
             <span><i class="fa fa-wrench" aria-hidden="true"></i> Maintenance Mode is currently ACTIVE (non-administrators receive HTTP 503).</span>
             <a href="/manage_overview_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-sliders" aria-hidden="true"></i> Manage Maintenance Mode</a>

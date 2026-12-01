@@ -171,4 +171,11 @@ fn test_render_layout_maintenance_mode_banner() {
     ctx.user = make_test_user(25);
     let html_non_admin = render_layout("My View", &ctx, None, "<p>Body</p>").0;
     assert!(!html_non_admin.contains("Maintenance Mode is currently ACTIVE"));
+
+    ctx.impersonator = Some(crate::models::ImpersonatorInfo {
+        id: 1,
+        username: "admin".to_string(),
+    });
+    let html_impersonating_admin = render_layout("My View", &ctx, None, "<p>Body</p>").0;
+    assert!(html_impersonating_admin.contains("Maintenance Mode is currently ACTIVE"));
 }

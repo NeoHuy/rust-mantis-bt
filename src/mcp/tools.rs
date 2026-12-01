@@ -458,18 +458,21 @@ pub fn dispatch_tool_call(db: &Db, user: &User, name: &str, args: Value) -> Call
                 return CallToolResult::error(format!("Access denied to issue #{}.", issue_id));
             }
 
-            let can_edit = eff >= 40 || (eff >= 25 && bug.reporter_id == user.id);
+            let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
+            let transitions = db.get_workflow_transitions(bug.project_id, 0);
+            let can_edit = eff >= thresholds.update_bug
+                || (eff >= thresholds.report_bug && bug.reporter_id == user.id);
             if !can_edit {
                 return CallToolResult::error(format!(
-                    "Permission Denied: Updater (40) or Reporter on own issue required to update issue #{} (your level: {})",
+                    "Permission Denied: Insufficient access to update issue #{} (your level: {})",
                     issue_id, eff
                 ));
             }
 
             let handler_id_opt = args.get("handler_id").and_then(|v| v.as_i64());
-            if handler_id_opt.is_some() && eff < 55 {
+            if handler_id_opt.is_some() && eff < thresholds.assign_bug {
                 return CallToolResult::error(format!(
-                    "Permission Denied: Developer (55) or higher required to assign handler on issue #{} (your level: {})",
+                    "Permission Denied: Insufficient access to assign handler on issue #{} (your level: {})",
                     issue_id, eff
                 ));
             }
@@ -481,13 +484,13 @@ pub fn dispatch_tool_call(db: &Db, user: &User, name: &str, args: Value) -> Call
                 .map(|s| s as i32);
 
             if let Some(st) = status_opt {
-                let required_level = if st == 90 {
-                    70 // Close requires Manager (70+)
-                } else if st == 80 || bug.status >= 80 {
-                    55 // Resolve or reopen requires Developer (55+)
-                } else {
-                    40 // Status transitions require Updater (40+)
-                };
+                if !transitions.is_transition_allowed(bug.status, st) {
+                    return CallToolResult::error(format!(
+                        "Workflow Error: Status transition from {} to {} is not allowed",
+                        bug.status, st
+                    ));
+                }
+                let required_level = transitions.min_access_for_status(bug.status, st, &thresholds);
 
                 if eff < required_level {
                     return CallToolResult::error(format!(
@@ -558,9 +561,10 @@ pub fn dispatch_tool_call(db: &Db, user: &User, name: &str, args: Value) -> Call
             };
 
             let eff = db.effective_access_level(user, bug.project_id).unwrap_or(0);
-            if eff < 25 || !Db::can_view_bug(user.id, eff, &bug) {
+            let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
+            if eff < thresholds.bugnote_add || !Db::can_view_bug(user.id, eff, &bug) {
                 return CallToolResult::error(format!(
-                    "Permission Denied: Reporter (25) or higher required to add bugnotes to issue #{}",
+                    "Permission Denied: Insufficient access to add bugnotes to issue #{}",
                     issue_id
                 ));
             }
@@ -569,9 +573,9 @@ pub fn dispatch_tool_call(db: &Db, user: &User, name: &str, args: Value) -> Call
                 .get("view_state")
                 .and_then(|v| v.as_i64())
                 .unwrap_or(10) as i32;
-            if view_state == 50 && eff < 55 {
+            if view_state == 50 && eff < thresholds.view_private_bugnote {
                 return CallToolResult::error(
-                    "Permission Denied: Developer (55) or higher required to create private notes",
+                    "Permission Denied: Insufficient access to create private notes",
                 );
             }
             let raw_time = args

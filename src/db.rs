@@ -2,10 +2,13 @@ use crate::models::{
     default_columns_for_context, filter_authorized_columns, parse_columns_input,
     parse_date_filter_bound, validate_columns_list, ApiToken, Bug, BugFile, BugFilter, BugFull,
     BugHistory, BugPriority, BugRelationship, BugReproducibility, BugResolution, BugRevision,
-    BugSeverity, BugStatus, BugTag, BugUpdate, Bugnote, Category, ColumnContext, CustomField,
-    CustomFieldType, CustomFieldValue, EmailMessage, JiraLink, JiraResolvedConfig, MyViewConfig,
-    NewsItem, PluginItem, Project, ProjectVersion, RelationshipType, RevisionType, SavedFilter,
-    Tag, TimeTrackingEntry, TimelineEvent, User, FILTER_MATCH_ANY, MY_VIEW_CONFIG_ID,
+    BugSeverity, BugStatus, BugTag, BugUpdate, Bugnote, Category, ColumnContext, Config,
+    CustomField, CustomFieldType, CustomFieldValue, EmailMessage, EmailNotificationMatrix,
+    JiraLink, JiraResolvedConfig, MyViewConfig, NewsItem, PluginItem, Project, ProjectVersion,
+    RelationshipType, RevisionType, SavedFilter, Tag, TimeTrackingEntry, TimelineEvent, User,
+    WorkflowThresholds, WorkflowTransitions, ACCESS_MANAGER, CONFIG_EMAIL_NOTIFICATIONS,
+    CONFIG_TYPE_COMPLEX, CONFIG_WORKFLOW_THRESHOLDS, CONFIG_WORKFLOW_TRANSITIONS, FILTER_MATCH_ANY,
+    MY_VIEW_CONFIG_ID,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{HashMap, HashSet};
@@ -1408,6 +1411,245 @@ impl Db {
             params![config_id, project_id, user_id],
         )?;
         Ok(())
+    }
+
+    /// Resolves a configuration entry using MantisBT's exact hierarchical precedence:
+    /// `(project_id, user_id)` -> `(project_id, 0)` -> `(0, user_id)` -> `(0, 0)`.
+    pub fn get_effective_config(
+        &self,
+        config_id: &str,
+        project_id: i64,
+        user_id: i64,
+    ) -> rusqlite::Result<Option<Config>> {
+        let conn = self.conn();
+        Self::query_effective_config(&conn, config_id, project_id, user_id)
+    }
+
+    pub(crate) fn query_effective_config(
+        conn: &Connection,
+        config_id: &str,
+        project_id: i64,
+        user_id: i64,
+    ) -> rusqlite::Result<Option<Config>> {
+        let query = |p_id: i64, u_id: i64| -> rusqlite::Result<Option<Config>> {
+            match conn.query_row(
+                "SELECT config_id, project_id, user_id, access_reqd, type, value
+                 FROM mantis_config_table
+                 WHERE config_id = ?1 AND project_id = ?2 AND user_id = ?3",
+                params![config_id, p_id, u_id],
+                |row| {
+                    Ok(Config {
+                        config_id: row.get(0)?,
+                        project_id: row.get(1)?,
+                        user_id: row.get(2)?,
+                        access_reqd: row.get(3)?,
+                        config_type: row.get(4)?,
+                        value: row.get(5)?,
+                    })
+                },
+            ) {
+                Ok(cfg) => Ok(Some(cfg)),
+                Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+                Err(e) => Err(e),
+            }
+        };
+
+        let candidates = [(project_id, user_id), (project_id, 0), (0, user_id), (0, 0)];
+        let mut seen = HashSet::new();
+        for (p, u) in candidates {
+            if seen.insert((p, u)) {
+                if let Some(cfg) = query(p, u)? {
+                    return Ok(Some(cfg));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn list_configs(
+        &self,
+        project_id: Option<i64>,
+        user_id: Option<i64>,
+        config_id: Option<&str>,
+    ) -> rusqlite::Result<Vec<Config>> {
+        let conn = self.conn();
+        let mut sql = String::from(
+            "SELECT config_id, project_id, user_id, access_reqd, type, value
+             FROM mantis_config_table
+             WHERE 1=1",
+        );
+        let mut param_values: Vec<rusqlite::types::Value> = Vec::new();
+        if let Some(pid) = project_id {
+            param_values.push(rusqlite::types::Value::Integer(pid));
+            sql.push_str(&format!(" AND project_id = ?{}", param_values.len()));
+        }
+        if let Some(uid) = user_id {
+            param_values.push(rusqlite::types::Value::Integer(uid));
+            sql.push_str(&format!(" AND user_id = ?{}", param_values.len()));
+        }
+        if let Some(cid) = config_id.map(str::trim).filter(|s| !s.is_empty()) {
+            param_values.push(rusqlite::types::Value::Text(format!("%{}%", cid)));
+            sql.push_str(&format!(" AND config_id LIKE ?{}", param_values.len()));
+        }
+        sql.push_str(" ORDER BY config_id ASC, project_id ASC, user_id ASC");
+
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(param_values.iter()), |row| {
+            Ok(Config {
+                config_id: row.get(0)?,
+                project_id: row.get(1)?,
+                user_id: row.get(2)?,
+                access_reqd: row.get(3)?,
+                config_type: row.get(4)?,
+                value: row.get(5)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn set_config_entry(
+        &self,
+        config_id: &str,
+        project_id: i64,
+        user_id: i64,
+        access_reqd: i32,
+        config_type: i32,
+        value: &str,
+    ) -> rusqlite::Result<()> {
+        let conn = self.conn();
+        conn.execute(
+            "INSERT INTO mantis_config_table (config_id, project_id, user_id, access_reqd, type, value)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(config_id, project_id, user_id) DO UPDATE SET
+               access_reqd = excluded.access_reqd,
+               type = excluded.type,
+               value = excluded.value",
+            params![config_id, project_id, user_id, access_reqd, config_type, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_workflow_thresholds(&self, project_id: i64, user_id: i64) -> WorkflowThresholds {
+        if let Ok(Some(cfg)) =
+            self.get_effective_config(CONFIG_WORKFLOW_THRESHOLDS, project_id, user_id)
+        {
+            if let Ok(parsed) = serde_json::from_str::<WorkflowThresholds>(&cfg.value) {
+                return parsed;
+            }
+        }
+        WorkflowThresholds::default()
+    }
+
+    pub fn set_workflow_thresholds(
+        &self,
+        project_id: i64,
+        user_id: i64,
+        thresholds: &WorkflowThresholds,
+    ) -> rusqlite::Result<()> {
+        let json = serde_json::to_string(thresholds).unwrap_or_else(|_| "{}".to_string());
+        self.set_config_entry(
+            CONFIG_WORKFLOW_THRESHOLDS,
+            project_id,
+            user_id,
+            ACCESS_MANAGER,
+            CONFIG_TYPE_COMPLEX,
+            &json,
+        )
+    }
+
+    pub fn get_workflow_transitions(&self, project_id: i64, user_id: i64) -> WorkflowTransitions {
+        let conn = self.conn();
+        Self::query_workflow_transitions(&conn, project_id, user_id)
+    }
+
+    pub(crate) fn query_workflow_transitions(
+        conn: &Connection,
+        project_id: i64,
+        user_id: i64,
+    ) -> WorkflowTransitions {
+        if let Ok(Some(cfg)) =
+            Self::query_effective_config(conn, CONFIG_WORKFLOW_TRANSITIONS, project_id, user_id)
+        {
+            if let Ok(parsed) = serde_json::from_str::<WorkflowTransitions>(&cfg.value) {
+                return parsed;
+            }
+        }
+        WorkflowTransitions::default()
+    }
+
+    pub fn set_workflow_transitions(
+        &self,
+        project_id: i64,
+        user_id: i64,
+        transitions: &WorkflowTransitions,
+    ) -> rusqlite::Result<()> {
+        let json = serde_json::to_string(transitions).unwrap_or_else(|_| "{}".to_string());
+        self.set_config_entry(
+            CONFIG_WORKFLOW_TRANSITIONS,
+            project_id,
+            user_id,
+            ACCESS_MANAGER,
+            CONFIG_TYPE_COMPLEX,
+            &json,
+        )
+    }
+
+    pub fn get_email_notification_matrix(
+        &self,
+        project_id: i64,
+        user_id: i64,
+    ) -> EmailNotificationMatrix {
+        if let Ok(Some(cfg)) =
+            self.get_effective_config(CONFIG_EMAIL_NOTIFICATIONS, project_id, user_id)
+        {
+            if let Ok(parsed) = serde_json::from_str::<EmailNotificationMatrix>(&cfg.value) {
+                return parsed;
+            }
+        }
+        EmailNotificationMatrix::default()
+    }
+
+    pub fn set_email_notification_matrix(
+        &self,
+        project_id: i64,
+        user_id: i64,
+        matrix: &EmailNotificationMatrix,
+    ) -> rusqlite::Result<()> {
+        let json = serde_json::to_string(matrix).unwrap_or_else(|_| "{}".to_string());
+        self.set_config_entry(
+            CONFIG_EMAIL_NOTIFICATIONS,
+            project_id,
+            user_id,
+            ACCESS_MANAGER,
+            CONFIG_TYPE_COMPLEX,
+            &json,
+        )
+    }
+
+    /// Returns IDs of unresolved/unclosed issues (`status < 80`) that block `bug_id`
+    /// (either `bug_id` is blocked by / parent of them, or they block / are child of `bug_id`).
+    pub fn find_open_blocking_bugs(&self, bug_id: i64) -> rusqlite::Result<Vec<i64>> {
+        let conn = self.conn();
+        Self::query_open_blocking_bugs(&conn, bug_id)
+    }
+
+    pub(crate) fn query_open_blocking_bugs(
+        conn: &Connection,
+        bug_id: i64,
+    ) -> rusqlite::Result<Vec<i64>> {
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT b.id
+             FROM mantis_bug_relationship_table r
+             JOIN mantis_bug_table b ON (
+                 (r.source_bug_id = ?1 AND r.relationship_type IN (4, 5) AND b.id = r.destination_bug_id)
+                 OR
+                 (r.destination_bug_id = ?1 AND r.relationship_type IN (3, 6) AND b.id = r.source_bug_id)
+             )
+             WHERE b.status < 80
+             ORDER BY b.id ASC",
+        )?;
+        let rows = stmt.query_map(params![bug_id], |row| row.get(0))?;
+        rows.collect()
     }
 
     pub fn get_my_view_config(&self, user_id: i64) -> MyViewConfig {
@@ -3403,9 +3645,31 @@ impl Db {
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("Bug {} not found", bug_id))?;
 
-        // Closed bug (status == 90) can only transition to feedback (20) to reopen
-        if bug.status == 90 && new_status != 20 && new_status != 90 {
-            return Err("Closed bug can only be reopened to feedback (status 20)".to_string());
+        let transitions = Self::query_workflow_transitions(&conn, bug.project_id, 0);
+        if !transitions.is_transition_allowed(bug.status, new_status) {
+            return Err(format!(
+                "Status transition from {} to {} is not allowed by workflow configuration",
+                bug.status, new_status
+            ));
+        }
+
+        if (new_status == 80 || new_status == 90)
+            && bug.status != new_status
+            && !transitions.allow_close_with_open_children
+        {
+            let blockers =
+                Self::query_open_blocking_bugs(&conn, bug_id).map_err(|e| e.to_string())?;
+            if !blockers.is_empty() {
+                let ids_str = blockers
+                    .iter()
+                    .map(|id| format!("#{:07}", id))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Err(format!(
+                    "Cannot resolve or close issue while blocking/child issues remain open: {}",
+                    ids_str
+                ));
+            }
         }
 
         let now = std::time::SystemTime::now()

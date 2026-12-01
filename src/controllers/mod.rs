@@ -2,6 +2,7 @@ pub mod api;
 pub mod auth;
 pub mod bugs;
 pub mod columns;
+pub mod config;
 pub mod custom_fields;
 pub mod filters;
 pub mod jira;
@@ -354,6 +355,7 @@ pub fn router() -> Router<Db> {
         .merge(custom_fields::router())
         .merge(filters::router())
         .merge(columns::router())
+        .merge(config::router())
         .merge(planning::router())
         .merge(rss::router())
         .merge(api::router())

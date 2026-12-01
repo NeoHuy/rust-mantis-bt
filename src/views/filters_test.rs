@@ -21,6 +21,7 @@ fn dummy_ctx(user_id: i64, access_level: i32) -> AuthContext {
         },
         active_project_id: 0,
         visible_projects: Vec::new(),
+        impersonator: None,
     }
 }
 

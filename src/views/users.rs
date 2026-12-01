@@ -128,7 +128,8 @@ pub fn render_manage_users_page_with_prefix(
         <div class="widget-box widget-color-blue2">
             <div class="widget-header">
                 <h4 class="widget-title"><i class="fa fa-users" aria-hidden="true"></i> Manage Users ({})</h4>
-                <div class="widget-toolbar">
+                <div class="widget-toolbar flex gap-2">
+                    <a href="/manage_user_prune" class="btn btn-white btn-round btn-sm"><i class="fa fa-scissors" aria-hidden="true"></i> Prune Accounts</a>
                     <a href="/manage_user_create_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-user-plus" aria-hidden="true"></i> Create New Account</a>
                 </div>
             </div>
@@ -397,6 +398,225 @@ pub fn render_user_delete_error(ctx: &AuthContext, err: &str) -> (StatusCode, Ht
     (
         StatusCode::BAD_REQUEST,
         render_layout("Delete User Error", ctx, Some(err), &content),
+    )
+}
+
+pub fn render_user_prune_page(
+    ctx: &AuthContext,
+    candidates: &[User],
+    days: i64,
+    msg: Option<&str>,
+    err: Option<&str>,
+) -> Html<String> {
+    let msg_html = msg
+        .map(|m| format!(r#"<div class="flash-message">{}</div>"#, html_escape(m)))
+        .unwrap_or_default();
+    let err_html = err
+        .map(|e| format!(r#"<div class="flash-error">{}</div>"#, html_escape(e)))
+        .unwrap_or_default();
+
+    let mut rows = String::new();
+    if candidates.is_empty() {
+        rows.push_str(r#"<tr><td colspan="5" class="text-center text-gray-500">No unused accounts eligible for pruning.</td></tr>"#);
+    } else {
+        for (idx, u) in candidates.iter().enumerate() {
+            let row_cls = if idx % 2 == 0 {
+                "zebra-odd"
+            } else {
+                "zebra-even"
+            };
+            rows.push_str(&format!(
+                r#"<tr class="{}">
+                    <td>{}</td>
+                    <td>{}</td>
+                    <td>{}</td>
+                    <td>{}</td>
+                    <td>{}</td>
+                </tr>"#,
+                row_cls,
+                html_escape(&u.username),
+                html_escape(&u.realname),
+                html_escape(&u.email),
+                u.login_count,
+                html_escape(&crate::views::format_timestamp(u.date_created)),
+            ));
+        }
+    }
+
+    let prune_btn = if candidates.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<form method="POST" action="/manage_user_prune" class="mt-3" data-confirm="Permanently delete {} unused account(s)?">
+                <input type="hidden" name="days" value="{}">
+                <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> Prune {} Unused Account(s)</button>
+            </form>"#,
+            candidates.len(),
+            days,
+            candidates.len(),
+        )
+    };
+
+    let content = format!(
+        r#"{msg_html}{err_html}
+        <div class="section-title"><i class="fa fa-scissors" aria-hidden="true"></i> Prune Unused Accounts</div>
+        <div class="widget-box widget-color-blue2">
+            <div class="widget-header">
+                <h4 class="widget-title"><i class="fa fa-filter" aria-hidden="true"></i> Prune Criteria</h4>
+                <div class="widget-toolbar">
+                    <a href="/manage_user_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-arrow-left" aria-hidden="true"></i> Back to Users</a>
+                </div>
+            </div>
+            <div class="widget-body">
+                <form method="GET" action="/manage_user_prune" class="flex items-center gap-3 mb-4">
+                    <label for="prune_days" class="text-xs font-bold">Unused for at least (days):</label>
+                    <input type="number" id="prune_days" name="days" min="0" max="3650" value="{days}" class="!w-24">
+                    <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-search" aria-hidden="true"></i> Preview</button>
+                </form>
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Username</th>
+                                <th>Real Name</th>
+                                <th>Email</th>
+                                <th>Logins</th>
+                                <th>Created</th>
+                            </tr>
+                        </thead>
+                        <tbody>{rows}</tbody>
+                    </table>
+                </div>
+                {prune_btn}
+            </div>
+        </div>"#,
+        msg_html = msg_html,
+        err_html = err_html,
+        days = days,
+        rows = rows,
+        prune_btn = prune_btn,
+    );
+
+    render_layout("Manage Users - Prune", ctx, None, &content)
+}
+
+pub fn render_user_edit_extra_sections(
+    ctx: &AuthContext,
+    user: &User,
+    memberships: &[(crate::models::Project, i32)],
+    all_projects: &[crate::models::Project],
+) -> String {
+    let can_impersonate = ctx.user.access_level >= 90
+        && ctx.impersonator.is_none()
+        && user.id != ctx.user.id
+        && user.enabled == 1
+        && !(user.access_level >= 90 && user.protected == 1);
+
+    let impersonate_box = if can_impersonate {
+        format!(
+            r#"<div class="widget-box widget-color-blue2 mt-4">
+                <div class="widget-header">
+                    <h4 class="widget-title"><i class="fa fa-user-secret" aria-hidden="true"></i> Impersonate User</h4>
+                </div>
+                <div class="widget-body">
+                    <form method="POST" action="/manage_user_impersonate/{}">
+                        <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-user-secret" aria-hidden="true"></i> Impersonate User</button>
+                    </form>
+                </div>
+            </div>"#,
+            user.id
+        )
+    } else {
+        String::new()
+    };
+
+    let mut mem_rows = String::new();
+    if memberships.is_empty() {
+        mem_rows.push_str(r#"<tr><td colspan="3" class="text-center text-gray-500">No project-specific memberships assigned.</td></tr>"#);
+    } else {
+        for (idx, (p, acc)) in memberships.iter().enumerate() {
+            let row_cls = if idx % 2 == 0 {
+                "zebra-odd"
+            } else {
+                "zebra-even"
+            };
+            let lvl_name = crate::models::ALL_ACCESS_LEVELS
+                .iter()
+                .find(|&&(c, _)| c == *acc)
+                .map(|&(_, n)| n)
+                .unwrap_or("custom");
+            mem_rows.push_str(&format!(
+                r#"<tr class="{}">
+                    <td>{}</td>
+                    <td>{} ({})</td>
+                    <td>
+                        <form method="POST" action="/manage_user_proj_remove/{}/{}" class="inline-form">
+                            <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-times" aria-hidden="true"></i> Remove</button>
+                        </form>
+                    </td>
+                </tr>"#,
+                row_cls,
+                html_escape(&p.name),
+                html_escape(lvl_name),
+                acc,
+                user.id,
+                p.id,
+            ));
+        }
+    }
+
+    let mut proj_opts = String::new();
+    for p in all_projects {
+        proj_opts.push_str(&format!(
+            r#"<option value="{}">{}</option>"#,
+            p.id,
+            html_escape(&p.name)
+        ));
+    }
+
+    let mut acc_opts = String::new();
+    for &(lvl, name) in crate::models::ALL_ACCESS_LEVELS {
+        acc_opts.push_str(&format!(
+            r#"<option value="{}">{}</option>"#,
+            lvl,
+            html_escape(name)
+        ));
+    }
+
+    let assign_form = if proj_opts.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<form method="POST" action="/manage_user_proj_add/{}" class="flex flex-wrap gap-2 items-center mt-3">
+                <select name="project_id" class="!w-auto">{}</select>
+                <select name="access_level" class="!w-auto">{}</select>
+                <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-plus" aria-hidden="true"></i> Assign Project</button>
+            </form>"#,
+            user.id, proj_opts, acc_opts
+        )
+    };
+
+    format!(
+        r#"{impersonate_box}
+        <div class="widget-box widget-color-blue2 mt-4">
+            <div class="widget-header">
+                <h4 class="widget-title"><i class="fa fa-folder-open" aria-hidden="true"></i> Assigned Projects</h4>
+            </div>
+            <div class="widget-body">
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead>
+                            <tr><th>Project</th><th>Access Level</th><th>Actions</th></tr>
+                        </thead>
+                        <tbody>{mem_rows}</tbody>
+                    </table>
+                </div>
+                {assign_form}
+            </div>
+        </div>"#,
+        impersonate_box = impersonate_box,
+        mem_rows = mem_rows,
+        assign_form = assign_form,
     )
 }
 

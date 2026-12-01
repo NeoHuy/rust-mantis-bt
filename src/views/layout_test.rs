@@ -52,6 +52,7 @@ fn test_render_layout_authenticated_admin_shell() {
         user: make_test_user(90),
         active_project_id: 42,
         visible_projects: vec![(proj, 0)],
+        impersonator: None,
     };
 
     let out = render_layout(
@@ -116,6 +117,7 @@ fn test_render_layout_reporter_hides_admin_and_billing_items() {
         user: make_test_user(25), // Reporter
         active_project_id: 0,
         visible_projects: vec![],
+        impersonator: None,
     };
 
     let out = render_layout("My View", &ctx, None, "<p>Dashboard</p>");
@@ -138,6 +140,7 @@ fn test_render_account_tabs_and_manage_columns_layout() {
         user: make_test_user(90),
         active_project_id: 0,
         visible_projects: vec![],
+        impersonator: None,
     };
     let html = render_layout("Manage Columns", &ctx, None, "<p>Cols</p>").0;
     assert!(html.contains(r#"class="sub-nav-tabs""#));

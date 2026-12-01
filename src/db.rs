@@ -4,11 +4,11 @@ use crate::models::{
     BugHistory, BugPriority, BugRelationship, BugReproducibility, BugResolution, BugRevision,
     BugSeverity, BugStatus, BugTag, BugUpdate, Bugnote, Category, ColumnContext, Config,
     CustomField, CustomFieldType, CustomFieldValue, EmailMessage, EmailNotificationMatrix,
-    JiraLink, JiraResolvedConfig, MyViewConfig, NewsItem, PluginItem, Project, ProjectVersion,
-    RelationshipType, RevisionType, SavedFilter, Tag, TimeTrackingEntry, TimelineEvent, User,
-    WorkflowThresholds, WorkflowTransitions, ACCESS_MANAGER, CONFIG_EMAIL_NOTIFICATIONS,
-    CONFIG_TYPE_COMPLEX, CONFIG_WORKFLOW_THRESHOLDS, CONFIG_WORKFLOW_TRANSITIONS, FILTER_MATCH_ANY,
-    MY_VIEW_CONFIG_ID,
+    JiraLink, JiraResolvedConfig, MyViewConfig, NewsItem, PluginItem, Project, ProjectFile,
+    ProjectVersion, RelationshipType, RevisionType, SavedFilter, Tag, TimeTrackingEntry,
+    TimelineEvent, User, UserPref, UserProfile, UserToken, WorkflowThresholds, WorkflowTransitions,
+    ACCESS_MANAGER, CONFIG_EMAIL_NOTIFICATIONS, CONFIG_TYPE_COMPLEX, CONFIG_WORKFLOW_THRESHOLDS,
+    CONFIG_WORKFLOW_TRANSITIONS, FILTER_MATCH_ANY, MY_VIEW_CONFIG_ID,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{HashMap, HashSet};
@@ -568,6 +568,88 @@ impl Db {
         if !has_token_scope {
             let _ = conn.execute(
                 "ALTER TABLE mantis_api_token_table ADD COLUMN scope TEXT NOT NULL DEFAULT 'api'",
+                [],
+            );
+        }
+
+        // Phase 4 M2: User Preferences, Profiles, Auth Tokens & Project Documentation
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS mantis_user_pref_table (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                project_id INTEGER NOT NULL DEFAULT 0,
+                default_project INTEGER NOT NULL DEFAULT 0,
+                refresh_delay INTEGER NOT NULL DEFAULT 0,
+                redirect_delay INTEGER NOT NULL DEFAULT 2,
+                bugnote_order TEXT NOT NULL DEFAULT 'ASC',
+                email_on_new INTEGER NOT NULL DEFAULT 1,
+                email_on_assigned INTEGER NOT NULL DEFAULT 1,
+                email_on_feedback INTEGER NOT NULL DEFAULT 1,
+                email_on_resolved INTEGER NOT NULL DEFAULT 1,
+                email_on_closed INTEGER NOT NULL DEFAULT 1,
+                email_on_reopened INTEGER NOT NULL DEFAULT 1,
+                email_on_bugnote INTEGER NOT NULL DEFAULT 1,
+                email_on_status INTEGER NOT NULL DEFAULT 1,
+                email_on_priority INTEGER NOT NULL DEFAULT 1,
+                email_on_new_min_severity INTEGER NOT NULL DEFAULT 10,
+                email_on_assigned_min_severity INTEGER NOT NULL DEFAULT 10,
+                email_on_feedback_min_severity INTEGER NOT NULL DEFAULT 10,
+                email_on_resolved_min_severity INTEGER NOT NULL DEFAULT 10,
+                email_on_closed_min_severity INTEGER NOT NULL DEFAULT 10,
+                email_on_reopened_min_severity INTEGER NOT NULL DEFAULT 10,
+                email_on_bugnote_min_severity INTEGER NOT NULL DEFAULT 10,
+                email_on_status_min_severity INTEGER NOT NULL DEFAULT 10,
+                email_on_priority_min_severity INTEGER NOT NULL DEFAULT 10,
+                email_bugnote_limit INTEGER NOT NULL DEFAULT 0,
+                timezone TEXT NOT NULL DEFAULT 'UTC',
+                UNIQUE(user_id, project_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS mantis_user_profile_table (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL DEFAULT 0,
+                platform TEXT NOT NULL DEFAULT '',
+                os TEXT NOT NULL DEFAULT '',
+                os_build TEXT NOT NULL DEFAULT '',
+                description TEXT NOT NULL DEFAULT ''
+            );
+            CREATE INDEX IF NOT EXISTS idx_user_profile_user ON mantis_user_profile_table(user_id);
+
+            CREATE TABLE IF NOT EXISTS mantis_user_token_table (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                purpose TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                payload TEXT NOT NULL DEFAULT '',
+                expires_at INTEGER NOT NULL,
+                used_at INTEGER NOT NULL DEFAULT 0,
+                date_created INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_user_token_hash ON mantis_user_token_table(token_hash);
+
+            CREATE TABLE IF NOT EXISTS mantis_project_file_table (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                project_id INTEGER NOT NULL,
+                title TEXT NOT NULL DEFAULT '',
+                description TEXT NOT NULL DEFAULT '',
+                diskfile TEXT NOT NULL DEFAULT '',
+                filename TEXT NOT NULL,
+                folder TEXT NOT NULL DEFAULT '',
+                filesize INTEGER NOT NULL DEFAULT 0,
+                file_type TEXT NOT NULL DEFAULT '',
+                date_added INTEGER NOT NULL,
+                content BLOB NOT NULL DEFAULT X'',
+                user_id INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_project_file_project ON mantis_project_file_table(project_id);",
+        )?;
+
+        let has_reauth_col = conn
+            .prepare("SELECT last_reauth_at FROM mantis_user_table LIMIT 1")
+            .is_ok();
+        if !has_reauth_col {
+            let _ = conn.execute(
+                "ALTER TABLE mantis_user_table ADD COLUMN last_reauth_at INTEGER NOT NULL DEFAULT 0",
                 [],
             );
         }
@@ -4731,16 +4813,34 @@ impl Db {
     }
 
     pub fn list_bugnotes(&self, bug_id: i64, user_access: i32) -> rusqlite::Result<Vec<Bugnote>> {
+        self.list_bugnotes_ordered(bug_id, user_access, false)
+    }
+
+    pub fn list_bugnotes_ordered(
+        &self,
+        bug_id: i64,
+        user_access: i32,
+        desc: bool,
+    ) -> rusqlite::Result<Vec<Bugnote>> {
         let conn = self.conn();
-        let mut stmt = conn.prepare(
+        let sql = if desc {
             "SELECT n.id, n.bug_id, n.reporter_id, n.bugnote_text_id, n.view_state,
                     n.date_submitted, n.last_modified, n.note_type, n.note_attr,
                     n.time_tracking, COALESCE(t.note, '')
              FROM mantis_bugnote_table n
              LEFT JOIN mantis_bugnote_text_table t ON n.bugnote_text_id = t.id
              WHERE n.bug_id = ?1 AND (n.view_state = 10 OR ?2 >= 55)
-             ORDER BY n.date_submitted ASC, n.id ASC",
-        )?;
+             ORDER BY n.date_submitted DESC, n.id DESC"
+        } else {
+            "SELECT n.id, n.bug_id, n.reporter_id, n.bugnote_text_id, n.view_state,
+                    n.date_submitted, n.last_modified, n.note_type, n.note_attr,
+                    n.time_tracking, COALESCE(t.note, '')
+             FROM mantis_bugnote_table n
+             LEFT JOIN mantis_bugnote_text_table t ON n.bugnote_text_id = t.id
+             WHERE n.bug_id = ?1 AND (n.view_state = 10 OR ?2 >= 55)
+             ORDER BY n.date_submitted ASC, n.id ASC"
+        };
+        let mut stmt = conn.prepare(sql)?;
         let rows = stmt.query_map(params![bug_id, user_access], Self::map_bugnote_row)?;
         rows.collect()
     }
@@ -9547,6 +9647,997 @@ impl Db {
 
     pub fn resolve_jira_status_to_mantis(&self, jira_status: &str) -> i32 {
         Self::resolve_jira_status_internal(&self.conn(), jira_status)
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 4 M2: User Preferences, Profiles, Tokens, Reauth, Prune, Copy, Docs
+    // -------------------------------------------------------------------------
+
+    fn map_user_pref_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<UserPref> {
+        Ok(UserPref {
+            id: row.get(0)?,
+            user_id: row.get(1)?,
+            project_id: row.get(2)?,
+            default_project: row.get(3)?,
+            refresh_delay: row.get(4)?,
+            redirect_delay: row.get(5)?,
+            bugnote_order: row.get(6)?,
+            email_on_new: row.get(7)?,
+            email_on_assigned: row.get(8)?,
+            email_on_feedback: row.get(9)?,
+            email_on_resolved: row.get(10)?,
+            email_on_closed: row.get(11)?,
+            email_on_reopened: row.get(12)?,
+            email_on_bugnote: row.get(13)?,
+            email_on_status: row.get(14)?,
+            email_on_priority: row.get(15)?,
+            email_on_new_min_severity: row.get(16)?,
+            email_on_assigned_min_severity: row.get(17)?,
+            email_on_feedback_min_severity: row.get(18)?,
+            email_on_resolved_min_severity: row.get(19)?,
+            email_on_closed_min_severity: row.get(20)?,
+            email_on_reopened_min_severity: row.get(21)?,
+            email_on_bugnote_min_severity: row.get(22)?,
+            email_on_status_min_severity: row.get(23)?,
+            email_on_priority_min_severity: row.get(24)?,
+            email_bugnote_limit: row.get(25)?,
+            timezone: row.get(26)?,
+        })
+    }
+
+    pub fn get_user_pref(
+        &self,
+        user_id: i64,
+        project_id: i64,
+    ) -> rusqlite::Result<Option<UserPref>> {
+        let conn = self.conn();
+        match conn.query_row(
+            "SELECT id, user_id, project_id, default_project, refresh_delay, redirect_delay,
+                    bugnote_order, email_on_new, email_on_assigned, email_on_feedback,
+                    email_on_resolved, email_on_closed, email_on_reopened, email_on_bugnote,
+                    email_on_status, email_on_priority, email_on_new_min_severity,
+                    email_on_assigned_min_severity, email_on_feedback_min_severity,
+                    email_on_resolved_min_severity, email_on_closed_min_severity,
+                    email_on_reopened_min_severity, email_on_bugnote_min_severity,
+                    email_on_status_min_severity, email_on_priority_min_severity,
+                    email_bugnote_limit, timezone
+             FROM mantis_user_pref_table
+             WHERE user_id = ?1 AND project_id = ?2",
+            params![user_id, project_id],
+            Self::map_user_pref_row,
+        ) {
+            Ok(p) => Ok(Some(p)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn get_effective_user_pref(&self, user_id: i64, project_id: i64) -> UserPref {
+        if project_id > 0 {
+            if let Ok(Some(p)) = self.get_user_pref(user_id, project_id) {
+                return p;
+            }
+        }
+        if let Ok(Some(p)) = self.get_user_pref(user_id, 0) {
+            return p;
+        }
+        UserPref {
+            user_id,
+            project_id,
+            ..Default::default()
+        }
+    }
+
+    pub fn upsert_user_pref(&self, pref: &UserPref) -> rusqlite::Result<()> {
+        let conn = self.conn();
+        let order = if pref.bugnote_order.eq_ignore_ascii_case("DESC") {
+            "DESC"
+        } else {
+            "ASC"
+        };
+        let tz = if crate::models::is_valid_timezone(&pref.timezone) {
+            pref.timezone.trim()
+        } else {
+            "UTC"
+        };
+        conn.execute(
+            "INSERT INTO mantis_user_pref_table (
+                user_id, project_id, default_project, refresh_delay, redirect_delay,
+                bugnote_order, email_on_new, email_on_assigned, email_on_feedback,
+                email_on_resolved, email_on_closed, email_on_reopened, email_on_bugnote,
+                email_on_status, email_on_priority, email_on_new_min_severity,
+                email_on_assigned_min_severity, email_on_feedback_min_severity,
+                email_on_resolved_min_severity, email_on_closed_min_severity,
+                email_on_reopened_min_severity, email_on_bugnote_min_severity,
+                email_on_status_min_severity, email_on_priority_min_severity,
+                email_bugnote_limit, timezone
+             ) VALUES (
+                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+                ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26
+             )
+             ON CONFLICT(user_id, project_id) DO UPDATE SET
+                default_project = excluded.default_project,
+                refresh_delay = excluded.refresh_delay,
+                redirect_delay = excluded.redirect_delay,
+                bugnote_order = excluded.bugnote_order,
+                email_on_new = excluded.email_on_new,
+                email_on_assigned = excluded.email_on_assigned,
+                email_on_feedback = excluded.email_on_feedback,
+                email_on_resolved = excluded.email_on_resolved,
+                email_on_closed = excluded.email_on_closed,
+                email_on_reopened = excluded.email_on_reopened,
+                email_on_bugnote = excluded.email_on_bugnote,
+                email_on_status = excluded.email_on_status,
+                email_on_priority = excluded.email_on_priority,
+                email_on_new_min_severity = excluded.email_on_new_min_severity,
+                email_on_assigned_min_severity = excluded.email_on_assigned_min_severity,
+                email_on_feedback_min_severity = excluded.email_on_feedback_min_severity,
+                email_on_resolved_min_severity = excluded.email_on_resolved_min_severity,
+                email_on_closed_min_severity = excluded.email_on_closed_min_severity,
+                email_on_reopened_min_severity = excluded.email_on_reopened_min_severity,
+                email_on_bugnote_min_severity = excluded.email_on_bugnote_min_severity,
+                email_on_status_min_severity = excluded.email_on_status_min_severity,
+                email_on_priority_min_severity = excluded.email_on_priority_min_severity,
+                email_bugnote_limit = excluded.email_bugnote_limit,
+                timezone = excluded.timezone",
+            params![
+                pref.user_id,
+                pref.project_id,
+                pref.default_project,
+                pref.refresh_delay.clamp(0, 3600),
+                pref.redirect_delay.clamp(0, 60),
+                order,
+                pref.email_on_new,
+                pref.email_on_assigned,
+                pref.email_on_feedback,
+                pref.email_on_resolved,
+                pref.email_on_closed,
+                pref.email_on_reopened,
+                pref.email_on_bugnote,
+                pref.email_on_status,
+                pref.email_on_priority,
+                pref.email_on_new_min_severity,
+                pref.email_on_assigned_min_severity,
+                pref.email_on_feedback_min_severity,
+                pref.email_on_resolved_min_severity,
+                pref.email_on_closed_min_severity,
+                pref.email_on_reopened_min_severity,
+                pref.email_on_bugnote_min_severity,
+                pref.email_on_status_min_severity,
+                pref.email_on_priority_min_severity,
+                pref.email_bugnote_limit.max(0),
+                tz,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_user_pref(&self, user_id: i64, project_id: i64) -> rusqlite::Result<()> {
+        let conn = self.conn();
+        conn.execute(
+            "DELETE FROM mantis_user_pref_table WHERE user_id = ?1 AND project_id = ?2",
+            params![user_id, project_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_user_profiles(&self, user_id: i64) -> rusqlite::Result<Vec<UserProfile>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT id, user_id, platform, os, os_build, description
+             FROM mantis_user_profile_table
+             WHERE user_id = ?1
+             ORDER BY platform ASC, os ASC, os_build ASC, id ASC",
+        )?;
+        let rows = stmt.query_map(params![user_id], |row| {
+            Ok(UserProfile {
+                id: row.get(0)?,
+                user_id: row.get(1)?,
+                platform: row.get(2)?,
+                os: row.get(3)?,
+                os_build: row.get(4)?,
+                description: row.get(5)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn list_available_profiles_for_user(
+        &self,
+        user_id: i64,
+    ) -> rusqlite::Result<Vec<UserProfile>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT id, user_id, platform, os, os_build, description
+             FROM mantis_user_profile_table
+             WHERE user_id = ?1 OR user_id = 0
+             ORDER BY CASE WHEN user_id = 0 THEN 1 ELSE 0 END ASC, platform ASC, os ASC, id ASC",
+        )?;
+        let rows = stmt.query_map(params![user_id], |row| {
+            Ok(UserProfile {
+                id: row.get(0)?,
+                user_id: row.get(1)?,
+                platform: row.get(2)?,
+                os: row.get(3)?,
+                os_build: row.get(4)?,
+                description: row.get(5)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn get_user_profile(&self, id: i64) -> rusqlite::Result<Option<UserProfile>> {
+        let conn = self.conn();
+        match conn.query_row(
+            "SELECT id, user_id, platform, os, os_build, description
+             FROM mantis_user_profile_table
+             WHERE id = ?1",
+            params![id],
+            |row| {
+                Ok(UserProfile {
+                    id: row.get(0)?,
+                    user_id: row.get(1)?,
+                    platform: row.get(2)?,
+                    os: row.get(3)?,
+                    os_build: row.get(4)?,
+                    description: row.get(5)?,
+                })
+            },
+        ) {
+            Ok(p) => Ok(Some(p)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn create_user_profile(
+        &self,
+        user_id: i64,
+        platform: &str,
+        os: &str,
+        os_build: &str,
+        description: &str,
+    ) -> rusqlite::Result<i64> {
+        let conn = self.conn();
+        conn.execute(
+            "INSERT INTO mantis_user_profile_table (user_id, platform, os, os_build, description)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                user_id,
+                platform.trim(),
+                os.trim(),
+                os_build.trim(),
+                description.trim()
+            ],
+        )?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    pub fn update_user_profile(
+        &self,
+        id: i64,
+        platform: &str,
+        os: &str,
+        os_build: &str,
+        description: &str,
+    ) -> rusqlite::Result<()> {
+        let conn = self.conn();
+        conn.execute(
+            "UPDATE mantis_user_profile_table
+             SET platform = ?1, os = ?2, os_build = ?3, description = ?4
+             WHERE id = ?5",
+            params![
+                platform.trim(),
+                os.trim(),
+                os_build.trim(),
+                description.trim(),
+                id
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_user_profile(&self, id: i64) -> rusqlite::Result<()> {
+        let conn = self.conn();
+        conn.execute(
+            "DELETE FROM mantis_user_profile_table WHERE id = ?1",
+            params![id],
+        )?;
+        Ok(())
+    }
+
+    pub fn hash_user_token(raw: &str) -> String {
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
+        hasher.update(raw.as_bytes());
+        format!("{:x}", hasher.finalize())
+    }
+
+    pub fn create_user_token(
+        &self,
+        user_id: i64,
+        purpose: &str,
+        payload: &str,
+        ttl_secs: i64,
+    ) -> rusqlite::Result<String> {
+        let raw_token = crate::auth::generate_cookie_string();
+        let token_hash = Self::hash_user_token(&raw_token);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let expires_at = now + ttl_secs.max(60);
+
+        let conn = self.conn();
+        conn.execute(
+            "INSERT INTO mantis_user_token_table (user_id, purpose, token_hash, payload, expires_at, used_at, date_created)
+             VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)",
+            params![user_id, purpose, token_hash, payload, expires_at, now],
+        )?;
+        Ok(raw_token)
+    }
+
+    pub fn get_valid_user_token(
+        &self,
+        raw_token: &str,
+        purpose: &str,
+    ) -> rusqlite::Result<Option<UserToken>> {
+        let token_hash = Self::hash_user_token(raw_token.trim());
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let conn = self.conn();
+        match conn.query_row(
+            "SELECT id, user_id, purpose, token_hash, payload, expires_at, used_at, date_created
+             FROM mantis_user_token_table
+             WHERE token_hash = ?1 AND purpose = ?2 AND used_at = 0 AND expires_at >= ?3",
+            params![token_hash, purpose, now],
+            |row| {
+                Ok(UserToken {
+                    id: row.get(0)?,
+                    user_id: row.get(1)?,
+                    purpose: row.get(2)?,
+                    token_hash: row.get(3)?,
+                    payload: row.get(4)?,
+                    expires_at: row.get(5)?,
+                    used_at: row.get(6)?,
+                    date_created: row.get(7)?,
+                })
+            },
+        ) {
+            Ok(t) => Ok(Some(t)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn consume_user_token(
+        &self,
+        raw_token: &str,
+        purpose: &str,
+    ) -> rusqlite::Result<Option<UserToken>> {
+        let token_hash = Self::hash_user_token(raw_token.trim());
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let found = match tx.query_row(
+            "SELECT id, user_id, purpose, token_hash, payload, expires_at, used_at, date_created
+             FROM mantis_user_token_table
+             WHERE token_hash = ?1 AND purpose = ?2 AND used_at = 0 AND expires_at >= ?3",
+            params![token_hash, purpose, now],
+            |row| {
+                Ok(UserToken {
+                    id: row.get(0)?,
+                    user_id: row.get(1)?,
+                    purpose: row.get(2)?,
+                    token_hash: row.get(3)?,
+                    payload: row.get(4)?,
+                    expires_at: row.get(5)?,
+                    used_at: row.get(6)?,
+                    date_created: row.get(7)?,
+                })
+            },
+        ) {
+            Ok(t) => Some(t),
+            Err(rusqlite::Error::QueryReturnedNoRows) => None,
+            Err(e) => return Err(e),
+        };
+        if let Some(ref t) = found {
+            tx.execute(
+                "UPDATE mantis_user_token_table SET used_at = ?1 WHERE id = ?2",
+                params![now, t.id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(found)
+    }
+
+    pub fn has_recent_user_token(
+        &self,
+        user_id: i64,
+        purpose: &str,
+        within_secs: i64,
+    ) -> rusqlite::Result<bool> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let cutoff = now.saturating_sub(within_secs.max(1));
+        let conn = self.conn();
+        let exists: i64 = conn
+            .query_row(
+                "SELECT EXISTS(
+                    SELECT 1 FROM mantis_user_token_table
+                    WHERE user_id = ?1 AND purpose = ?2 AND used_at = 0 AND date_created >= ?3
+                )",
+                params![user_id, purpose, cutoff],
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+        Ok(exists != 0)
+    }
+
+    pub fn invalidate_user_tokens(&self, user_id: i64, purpose: &str) -> rusqlite::Result<()> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let conn = self.conn();
+        conn.execute(
+            "UPDATE mantis_user_token_table SET used_at = ?1 WHERE user_id = ?2 AND purpose = ?3 AND used_at = 0",
+            params![now, user_id, purpose],
+        )?;
+        Ok(())
+    }
+
+    pub fn verify_reauth_password(&self, user_id: i64, password: &str) -> Result<bool, String> {
+        let user = self
+            .get_user_by_id(user_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "User not found".to_string())?;
+        if user.enabled == 0 {
+            return Ok(false);
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let max_failed_logins = std::env::var("MANTIS_MAX_FAILED_LOGINS")
+            .ok()
+            .and_then(|s| s.trim().parse::<i32>().ok())
+            .map(|v| v.max(1))
+            .unwrap_or(5);
+        let lockout_secs = std::env::var("MANTIS_LOCKOUT_SECS")
+            .ok()
+            .and_then(|s| s.trim().parse::<i64>().ok())
+            .map(|v| v.max(1))
+            .unwrap_or(900);
+
+        let locked_until = self
+            .get_config("login_locked_until", 0, user_id)
+            .ok()
+            .flatten()
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(0);
+
+        if locked_until > now {
+            return Ok(false);
+        } else if locked_until > 0 {
+            let _ = self.set_config("login_locked_until", 0, user_id, "0");
+        }
+
+        let ok = crate::auth::verify_password(password, &user.password);
+        if ok {
+            let conn = self.conn();
+            conn.execute(
+                "UPDATE mantis_user_table SET failed_login_count = 0, last_reauth_at = ?1 WHERE id = ?2",
+                params![now, user_id],
+            )
+            .map_err(|e| e.to_string())?;
+            drop(conn);
+            let _ = self.set_config("login_locked_until", 0, user_id, "0");
+            Ok(true)
+        } else {
+            let conn = self.conn();
+            let new_failed: i32 = conn
+                .query_row(
+                    "UPDATE mantis_user_table SET failed_login_count = failed_login_count + 1 WHERE id = ?1 RETURNING failed_login_count",
+                    params![user_id],
+                    |row| row.get(0),
+                )
+                .unwrap_or(user.failed_login_count.saturating_add(1));
+            drop(conn);
+            if new_failed >= max_failed_logins {
+                let lock_until = now + lockout_secs;
+                let _ = self.set_config("login_locked_until", 0, user_id, &lock_until.to_string());
+                let conn = self.conn();
+                let _ = conn.execute(
+                    "UPDATE mantis_user_table SET failed_login_count = 0 WHERE id = ?1",
+                    params![user_id],
+                );
+            }
+            Ok(false)
+        }
+    }
+
+    pub fn update_user_reauth_at(&self, user_id: i64) -> rusqlite::Result<()> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let conn = self.conn();
+        conn.execute(
+            "UPDATE mantis_user_table SET last_reauth_at = ?1 WHERE id = ?2",
+            params![now, user_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_user_reauth_at(&self, user_id: i64) -> rusqlite::Result<i64> {
+        let conn = self.conn();
+        conn.query_row(
+            "SELECT last_reauth_at FROM mantis_user_table WHERE id = ?1",
+            params![user_id],
+            |row| row.get(0),
+        )
+    }
+
+    pub fn queue_direct_email(
+        &self,
+        email: &str,
+        subject: &str,
+        body: &str,
+    ) -> rusqlite::Result<()> {
+        let conn = self.conn();
+        self.enqueue_email(&conn, email, subject, body)?;
+        Ok(())
+    }
+
+    pub fn touch_last_visit(&self, user_id: i64) -> rusqlite::Result<()> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let conn = self.conn();
+        conn.execute(
+            "UPDATE mantis_user_table SET last_visit = ?1 WHERE id = ?2",
+            params![now, user_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_user_enabled(&self, user_id: i64, enabled: bool) -> rusqlite::Result<()> {
+        let conn = self.conn();
+        conn.execute(
+            "UPDATE mantis_user_table SET enabled = ?1 WHERE id = ?2",
+            params![if enabled { 1 } else { 0 }, user_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_user_email_direct(&self, user_id: i64, new_email: &str) -> Result<(), String> {
+        let trimmed = new_email.trim();
+        let conn = self.conn();
+        let dup: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM mantis_user_table WHERE LOWER(email) = LOWER(?1) AND id != ?2",
+                params![trimmed, user_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if dup > 0 {
+            return Err("That email address is already in use by another account.".to_string());
+        }
+        conn.execute(
+            "UPDATE mantis_user_table SET email = ?1 WHERE id = ?2",
+            params![trimmed, user_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn get_user_by_email_case_insensitive(
+        &self,
+        email: &str,
+    ) -> rusqlite::Result<Option<User>> {
+        let trimmed = email.trim();
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        let conn = self.conn();
+        match conn.query_row(
+            "SELECT id, username, realname, email, password, enabled, protected,
+                    access_level, login_count, lost_password_request_count,
+                    failed_login_count, cookie_string, last_visit, date_created
+             FROM mantis_user_table
+             WHERE LOWER(email) = LOWER(?1)
+             LIMIT 1",
+            params![trimmed],
+            Self::map_user_row,
+        ) {
+            Ok(u) => Ok(Some(u)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn list_prunable_users(&self, min_age_days: i64) -> rusqlite::Result<Vec<User>> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let cutoff = now - (min_age_days.max(0) * 86400);
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT u.id, u.username, u.realname, u.email, u.password, u.enabled, u.protected,
+                    u.access_level, u.login_count, u.lost_password_request_count,
+                    u.failed_login_count, u.cookie_string, u.last_visit, u.date_created
+             FROM mantis_user_table u
+             WHERE u.login_count = 0
+               AND u.protected = 0
+               AND u.access_level < 90
+               AND u.date_created <= ?1
+               AND NOT EXISTS (SELECT 1 FROM mantis_bug_table b WHERE b.reporter_id = u.id OR b.handler_id = u.id)
+               AND NOT EXISTS (SELECT 1 FROM mantis_bugnote_table n WHERE n.reporter_id = u.id)
+               AND NOT EXISTS (SELECT 1 FROM mantis_project_file_table pf WHERE pf.user_id = u.id)
+               AND NOT EXISTS (SELECT 1 FROM mantis_user_profile_table up WHERE up.user_id = u.id)
+               AND NOT EXISTS (SELECT 1 FROM mantis_bug_monitor_table bm WHERE bm.user_id = u.id)
+               AND NOT EXISTS (SELECT 1 FROM mantis_api_token_table at WHERE at.user_id = u.id)
+             ORDER BY u.date_created ASC, u.id ASC",
+        )?;
+        let rows = stmt.query_map(params![cutoff], Self::map_user_row)?;
+        rows.collect()
+    }
+
+    pub fn prune_unused_users(&self, min_age_days: i64) -> rusqlite::Result<usize> {
+        let candidates = self.list_prunable_users(min_age_days)?;
+        let mut deleted = 0usize;
+        for u in candidates {
+            if self.delete_user(u.id).is_ok() {
+                deleted += 1;
+            }
+        }
+        Ok(deleted)
+    }
+
+    pub fn list_user_project_memberships(
+        &self,
+        user_id: i64,
+    ) -> rusqlite::Result<Vec<(Project, i32)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT p.id, p.name, p.status, p.enabled, p.view_state, p.access_min,
+                    p.description, p.category_id, p.inherit_global, pul.access_level
+             FROM mantis_project_user_list_table pul
+             JOIN mantis_project_table p ON p.id = pul.project_id
+             WHERE pul.user_id = ?1
+             ORDER BY p.name ASC",
+        )?;
+        let rows = stmt.query_map(params![user_id], |row| {
+            let proj = Project {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                status: row.get(2)?,
+                enabled: row.get(3)?,
+                view_state: row.get(4)?,
+                access_min: row.get(5)?,
+                description: row.get(6)?,
+                category_id: row.get(7)?,
+                inherit_global: row.get(8)?,
+            };
+            let access: i32 = row.get(9)?;
+            Ok((proj, access))
+        })?;
+        rows.collect()
+    }
+
+    pub fn copy_project_categories(&self, src_pid: i64, dst_pid: i64) -> rusqlite::Result<usize> {
+        if src_pid == dst_pid {
+            return Ok(0);
+        }
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT user_id, name, status FROM mantis_category_table WHERE project_id = ?1",
+        )?;
+        let rows: Vec<(i64, String, i32)> = stmt
+            .query_map(params![src_pid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut copied = 0usize;
+        for (uid, name, status) in rows {
+            let exists: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM mantis_category_table WHERE project_id = ?1 AND LOWER(name) = LOWER(?2)",
+                params![dst_pid, &name],
+                |r| r.get(0),
+            )?;
+            if exists == 0 {
+                conn.execute(
+                    "INSERT INTO mantis_category_table (project_id, user_id, name, status) VALUES (?1, ?2, ?3, ?4)",
+                    params![dst_pid, uid, name, status],
+                )?;
+                copied += 1;
+            }
+        }
+        Ok(copied)
+    }
+
+    pub fn copy_project_versions(&self, src_pid: i64, dst_pid: i64) -> rusqlite::Result<usize> {
+        if src_pid == dst_pid {
+            return Ok(0);
+        }
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT version, description, released, obsolete, date_order
+             FROM mantis_project_version_table WHERE project_id = ?1",
+        )?;
+        let rows: Vec<(String, String, i32, i32, i64)> = stmt
+            .query_map(params![src_pid], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut copied = 0usize;
+        for (ver, desc, rel, obs, dt) in rows {
+            let exists: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM mantis_project_version_table WHERE project_id = ?1 AND LOWER(version) = LOWER(?2)",
+                params![dst_pid, &ver],
+                |r| r.get(0),
+            )?;
+            if exists == 0 {
+                conn.execute(
+                    "INSERT INTO mantis_project_version_table (project_id, version, description, released, obsolete, date_order)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![dst_pid, ver, desc, rel, obs, dt],
+                )?;
+                copied += 1;
+            }
+        }
+        Ok(copied)
+    }
+
+    pub fn copy_project_users(&self, src_pid: i64, dst_pid: i64) -> rusqlite::Result<usize> {
+        if src_pid == dst_pid {
+            return Ok(0);
+        }
+        let conn = self.conn();
+        let n = conn.execute(
+            "INSERT OR IGNORE INTO mantis_project_user_list_table (project_id, user_id, access_level)
+             SELECT ?1, user_id, access_level
+             FROM mantis_project_user_list_table
+             WHERE project_id = ?2",
+            params![dst_pid, src_pid],
+        )?;
+        Ok(n)
+    }
+
+    pub fn copy_project_custom_fields(
+        &self,
+        src_pid: i64,
+        dst_pid: i64,
+    ) -> rusqlite::Result<usize> {
+        if src_pid == dst_pid {
+            return Ok(0);
+        }
+        let conn = self.conn();
+        let n = conn.execute(
+            "INSERT OR IGNORE INTO mantis_custom_field_project_table (field_id, project_id, sequence)
+             SELECT field_id, ?1, sequence
+             FROM mantis_custom_field_project_table
+             WHERE project_id = ?2",
+            params![dst_pid, src_pid],
+        )?;
+        Ok(n)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_project_file(
+        &self,
+        project_id: i64,
+        user_id: i64,
+        title: &str,
+        description: &str,
+        filename: &str,
+        file_type: &str,
+        content: &[u8],
+    ) -> Result<i64, String> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let filesize = content.len() as i64;
+
+        let upload_dir = std::env::var("MANTIS_UPLOAD_DIR")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
+
+        let (diskfile, db_content, written_path) = if let Some(ref dir) = upload_dir {
+            let unique_name = format!(
+                "proj_{}_{}_{}",
+                project_id,
+                now,
+                crate::auth::generate_cookie_string()
+            );
+            let dir_path = std::path::Path::new(dir);
+            if let Err(e) = std::fs::create_dir_all(dir_path) {
+                return Err(format!("Failed to create upload directory: {}", e));
+            }
+            let full_path = dir_path.join(&unique_name);
+            if let Err(e) = std::fs::write(&full_path, content) {
+                return Err(format!("Failed to write file to disk: {}", e));
+            }
+            (unique_name, Vec::new(), Some(full_path))
+        } else {
+            (String::new(), content.to_vec(), None)
+        };
+
+        let cleanup_guard = DiskFileCleanupGuard(written_path.into_iter().collect());
+        let conn = self.conn();
+        conn.execute(
+            "INSERT INTO mantis_project_file_table (
+                project_id, title, description, diskfile, filename, folder,
+                filesize, file_type, date_added, content, user_id
+             ) VALUES (?1, ?2, ?3, ?4, ?5, '', ?6, ?7, ?8, ?9, ?10)",
+            params![
+                project_id,
+                title.trim(),
+                description.trim(),
+                diskfile,
+                filename.trim(),
+                filesize,
+                file_type,
+                now,
+                db_content,
+                user_id,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        cleanup_guard.dismiss();
+        Ok(conn.last_insert_rowid())
+    }
+
+    pub fn list_project_files(&self, project_id: i64) -> rusqlite::Result<Vec<ProjectFile>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT id, project_id, title, description, diskfile, filename, folder,
+                    filesize, file_type, date_added, user_id
+             FROM mantis_project_file_table
+             WHERE project_id = ?1
+             ORDER BY date_added DESC, id DESC",
+        )?;
+        let rows = stmt.query_map(params![project_id], |row| {
+            Ok(ProjectFile {
+                id: row.get(0)?,
+                project_id: row.get(1)?,
+                title: row.get(2)?,
+                description: row.get(3)?,
+                diskfile: row.get(4)?,
+                filename: row.get(5)?,
+                folder: row.get(6)?,
+                filesize: row.get(7)?,
+                file_type: row.get(8)?,
+                date_added: row.get(9)?,
+                user_id: row.get(10)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn get_project_file_meta(&self, file_id: i64) -> rusqlite::Result<Option<ProjectFile>> {
+        let conn = self.conn();
+        match conn.query_row(
+            "SELECT id, project_id, title, description, diskfile, filename, folder,
+                    filesize, file_type, date_added, user_id
+             FROM mantis_project_file_table
+             WHERE id = ?1",
+            params![file_id],
+            |row| {
+                Ok(ProjectFile {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    title: row.get(2)?,
+                    description: row.get(3)?,
+                    diskfile: row.get(4)?,
+                    filename: row.get(5)?,
+                    folder: row.get(6)?,
+                    filesize: row.get(7)?,
+                    file_type: row.get(8)?,
+                    date_added: row.get(9)?,
+                    user_id: row.get(10)?,
+                })
+            },
+        ) {
+            Ok(f) => Ok(Some(f)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn get_project_file_content(
+        &self,
+        file_id: i64,
+    ) -> rusqlite::Result<Option<(ProjectFile, Vec<u8>)>> {
+        let conn = self.conn();
+        let row_opt = match conn.query_row(
+            "SELECT id, project_id, title, description, diskfile, filename, folder,
+                    filesize, file_type, date_added, user_id, content
+             FROM mantis_project_file_table
+             WHERE id = ?1",
+            params![file_id],
+            |row| {
+                let meta = ProjectFile {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    title: row.get(2)?,
+                    description: row.get(3)?,
+                    diskfile: row.get(4)?,
+                    filename: row.get(5)?,
+                    folder: row.get(6)?,
+                    filesize: row.get(7)?,
+                    file_type: row.get(8)?,
+                    date_added: row.get(9)?,
+                    user_id: row.get(10)?,
+                };
+                let blob: Vec<u8> = row.get(11)?;
+                Ok((meta, blob))
+            },
+        ) {
+            Ok(r) => Some(r),
+            Err(rusqlite::Error::QueryReturnedNoRows) => None,
+            Err(e) => return Err(e),
+        };
+        drop(conn);
+
+        if let Some((meta, blob)) = row_opt {
+            if !meta.diskfile.is_empty() && blob.is_empty() {
+                if let Ok(dir) = std::env::var("MANTIS_UPLOAD_DIR") {
+                    let path = std::path::Path::new(dir.trim()).join(&meta.diskfile);
+                    if let Ok(bytes) = std::fs::read(path) {
+                        return Ok(Some((meta, bytes)));
+                    }
+                }
+            }
+            Ok(Some((meta, blob)))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn update_project_file(
+        &self,
+        file_id: i64,
+        title: &str,
+        description: &str,
+    ) -> rusqlite::Result<()> {
+        let conn = self.conn();
+        conn.execute(
+            "UPDATE mantis_project_file_table SET title = ?1, description = ?2 WHERE id = ?3",
+            params![title.trim(), description.trim(), file_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_project_file(&self, file_id: i64) -> rusqlite::Result<()> {
+        let meta = self.get_project_file_meta(file_id)?;
+        let conn = self.conn();
+        let deleted = conn.execute(
+            "DELETE FROM mantis_project_file_table WHERE id = ?1",
+            params![file_id],
+        )?;
+        drop(conn);
+        if deleted > 0 {
+            if let Some(m) = meta {
+                if !m.diskfile.is_empty() {
+                    if let Ok(dir) = std::env::var("MANTIS_UPLOAD_DIR") {
+                        let path = std::path::Path::new(dir.trim()).join(&m.diskfile);
+                        let _ = std::fs::remove_file(path);
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }
 

@@ -9,6 +9,16 @@ pub fn render_layout(
     flash: Option<&str>,
     content: &str,
 ) -> Html<String> {
+    render_layout_with_refresh(title, ctx, flash, content, 0)
+}
+
+pub fn render_layout_with_refresh(
+    title: &str,
+    ctx: &AuthContext,
+    flash: Option<&str>,
+    content: &str,
+    refresh_delay: i32,
+) -> Html<String> {
     let access_level_name = AccessLevel::from_i32(ctx.user.access_level)
         .map(|a| a.as_str())
         .unwrap_or("user");
@@ -67,9 +77,12 @@ pub fn render_layout(
 
     let is_account_page = title.contains("My Account")
         || title.contains("API Tokens")
-        || title.contains("Manage Columns");
+        || title.contains("Manage Columns")
+        || title.contains("Preferences")
+        || (title.contains("Profiles") && !title.contains("Global Profiles"));
 
     let is_manage_page = !is_account_page
+        && title != "Project Documentation"
         && (title.contains("Manage")
             || title.contains("Overview")
             || title.contains("Project")
@@ -78,6 +91,7 @@ pub fn render_layout(
             || title.contains("Plugin")
             || title.contains("Email Queue")
             || title.contains("Configuration")
+            || title.contains("Global Profiles")
             || title.contains("Tag"));
 
     // Left Sidebar items (MantisBT 2.28.4 .skin-3 compact)
@@ -127,6 +141,14 @@ pub fn render_layout(
         ));
     }
     sidebar_items.push(("News", "/news_page", "fa-newspaper-o", title == "News"));
+    if !ctx.visible_projects.is_empty() {
+        sidebar_items.push((
+            "Docs",
+            "/proj_doc_page",
+            "fa-book",
+            title == "Project Documentation",
+        ));
+    }
     let manage_default_href = if ctx.user.access_level >= 90 {
         "/manage_overview_page"
     } else if ctx.user.access_level >= 70 {
@@ -168,6 +190,8 @@ pub fn render_layout(
             "email_queue"
         } else if title.contains("Configuration") {
             "config"
+        } else if title.contains("Global Profiles") {
+            "profiles"
         } else {
             ""
         };
@@ -186,10 +210,32 @@ pub fn render_layout(
         ""
     };
 
+    let impersonation_banner = match &ctx.impersonator {
+        Some(imp) => format!(
+            r#"<div class="bg-amber-100 border border-amber-400 text-amber-900 px-4 py-2 mb-3 rounded flex items-center justify-between gap-2 text-xs font-bold">
+                <span><i class="fa fa-user-secret" aria-hidden="true"></i> Impersonating {target} &mdash; Return to {admin}</span>
+                <form method="POST" action="/stop_impersonate" class="inline-form m-0">
+                    <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-sign-out" aria-hidden="true"></i> Stop Impersonating</button>
+                </form>
+            </div>"#,
+            target = html_escape(&ctx.user.username),
+            admin = html_escape(&imp.username),
+        ),
+        None => String::new(),
+    };
+
+    let refresh_meta = if refresh_delay > 0 {
+        let clamped = refresh_delay.clamp(5, 3600);
+        format!(r#"<meta http-equiv="refresh" content="{}">"#, clamped)
+    } else {
+        String::new()
+    };
+
     let flash_html = match flash {
         Some(msg) => format!(r#"<div class="flash-message">{}</div>"#, html_escape(msg)),
         None => String::new(),
     };
+    let flash_html = format!("{}{}", impersonation_banner, flash_html);
 
     let csrf_token = crate::auth::csrf_token_for_session(&ctx.user.cookie_string);
     let asset_ver = env!("CARGO_PKG_VERSION");
@@ -201,6 +247,7 @@ pub fn render_layout(
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{csrf_token}">
+    {refresh_meta}
     <title>{title} - MantisBT</title>
     <link rel="icon" type="image/png" href="/images/mantis_logo.png">
     <link rel="alternate" type="application/rss+xml" title="Issues RSS" href="/issues_rss">
@@ -253,6 +300,8 @@ pub fn render_layout(
                 <div id="user-dropdown-menu" class="nav-dropdown-menu">
                     <div class="dropdown-user-meta">{username} ({role})</div>
                     <a href="/account_page" class="dropdown-item-link"><i class="fa fa-user" aria-hidden="true"></i> My Account</a>
+                    <a href="/account_prefs_page" class="dropdown-item-link"><i class="fa fa-sliders" aria-hidden="true"></i> Preferences</a>
+                    <a href="/account_prof_menu_page" class="dropdown-item-link"><i class="fa fa-desktop" aria-hidden="true"></i> Profiles</a>
                     <a href="/account_manage_columns_page" class="dropdown-item-link"><i class="fa fa-columns" aria-hidden="true"></i> Manage Columns</a>
                     <a href="/api_tokens_page" class="dropdown-item-link"><i class="fa fa-key" aria-hidden="true"></i> API Tokens</a>
                     <a href="/issues_rss" class="dropdown-item-link"><i class="fa fa-rss" aria-hidden="true"></i> Issues RSS</a>
@@ -304,7 +353,7 @@ pub fn render_layout(
                 {sub_tabs_html}
                 {flash_html}
                 {content}
-            </div>
+            <!-- /.page-container --></div>
             <footer class="mantis-footer">
                 <span>Powered by <strong>MantisBT 2.x</strong> (Rust + SQLite Single-Binary Edition)</span>
                 <span>User: {username} ({role})</span>
@@ -377,6 +426,16 @@ pub fn render_account_tabs(title: &str) -> String {
     } else {
         ""
     };
+    let pref_act = if title.contains("Preferences") {
+        r#" class="active""#
+    } else {
+        ""
+    };
+    let prof_act = if title.contains("Profiles") && !title.contains("Global Profiles") {
+        r#" class="active""#
+    } else {
+        ""
+    };
     let col_act = if title == "Manage Columns" {
         r#" class="active""#
     } else {
@@ -390,10 +449,12 @@ pub fn render_account_tabs(title: &str) -> String {
     format!(
         r#"<div class="sub-nav-tabs">
             <a href="/account_page"{}>My Account</a>
+            <a href="/account_prefs_page"{}>Preferences</a>
+            <a href="/account_prof_menu_page"{}>Profiles</a>
             <a href="/account_manage_columns_page"{}>Manage Columns</a>
             <a href="/api_tokens_page"{}>API Tokens</a>
         </div>"#,
-        acc_act, col_act, tok_act
+        acc_act, pref_act, prof_act, col_act, tok_act
     )
 }
 

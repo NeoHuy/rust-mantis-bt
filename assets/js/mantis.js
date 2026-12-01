@@ -735,6 +735,28 @@
     }
   }
 
+  function initProfileSelect() {
+    var selects = document.querySelectorAll('select[data-profile-select]');
+    for (var i = 0; i < selects.length; i++) {
+      (function (sel) {
+        sel.addEventListener('change', function () {
+          var opt = sel.options[sel.selectedIndex];
+          if (!opt) return;
+          var platform = opt.getAttribute('data-platform') || '';
+          var os = opt.getAttribute('data-os') || '';
+          var osBuild = opt.getAttribute('data-os-build') || '';
+          if (!platform && !os && !osBuild) return;
+          var pInput = document.getElementById('platform');
+          var oInput = document.getElementById('os');
+          var bInput = document.getElementById('os_build');
+          if (pInput) pInput.value = platform;
+          if (oInput) oInput.value = os;
+          if (bInput) bInput.value = osBuild;
+        });
+      })(selects[i]);
+    }
+  }
+
   window.MantisBT = window.MantisBT || {};
   window.MantisBT.getCsrfToken = getCsrfToken;
 
@@ -742,6 +764,7 @@
     initDropdowns();
     initProjectSwitcher();
     initProjectReloadSelects();
+    initProfileSelect();
     initSidebar();
     initJumpToIssue();
     initRecentlyVisited();

@@ -62,6 +62,7 @@ fn test_require_manager_guard() {
         user: dev_user,
         active_project_id: 0,
         visible_projects: vec![],
+        impersonator: None,
     };
     assert!(require_manager(&dev_ctx).is_some());
 
@@ -85,6 +86,7 @@ fn test_require_manager_guard() {
         user: mgr_user,
         active_project_id: 0,
         visible_projects: vec![],
+        impersonator: None,
     };
     assert!(require_manager(&mgr_ctx).is_none());
 }

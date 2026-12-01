@@ -22,6 +22,7 @@ fn dummy_auth_ctx() -> AuthContext {
         user,
         active_project_id: 0,
         visible_projects: vec![],
+        impersonator: None,
     }
 }
 

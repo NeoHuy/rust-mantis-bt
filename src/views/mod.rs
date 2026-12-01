@@ -11,6 +11,8 @@ pub mod jira;
 pub mod layout;
 pub mod manage;
 pub mod planning;
+pub mod prefs;
+pub mod proj_doc;
 pub mod projects;
 pub mod rss;
 pub mod tags;
@@ -258,6 +260,12 @@ pub fn render_manage_tabs(ctx: &AuthContext, active_tab: &str) -> String {
             "/adm_permissions_report",
             r#"<i class="fa fa-sliders" aria-hidden="true"></i> Manage Configuration"#,
             active_tab == "config",
+        ));
+        tabs.push((
+            "profiles",
+            "/manage_prof_menu_page",
+            r#"<i class="fa fa-desktop" aria-hidden="true"></i> Global Profiles"#,
+            active_tab == "profiles",
         ));
     }
     tabs.push((

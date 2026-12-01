@@ -10,6 +10,7 @@ pub mod planning;
 pub mod project;
 pub mod tag;
 pub mod user;
+pub mod user_prefs;
 
 pub use api::*;
 pub use bug::*;
@@ -23,6 +24,7 @@ pub use planning::*;
 pub use project::*;
 pub use tag::*;
 pub use user::*;
+pub use user_prefs::*;
 
 // Standard MantisBT Access Levels
 pub const ACCESS_VIEWER: i32 = 10;

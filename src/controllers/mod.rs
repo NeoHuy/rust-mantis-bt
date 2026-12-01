@@ -373,6 +373,67 @@ pub async fn admin_reauth_middleware(
     next.run(request).await
 }
 
+pub async fn maintenance_mode_middleware(
+    axum::extract::State(db): axum::extract::State<Db>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    if !db.is_maintenance_mode_enabled() {
+        return next.run(request).await;
+    }
+
+    let path = request.uri().path().to_string();
+    let is_allowed_path = path == "/login"
+        || path == "/login_page"
+        || path == "/logout"
+        || path == "/favicon.ico"
+        || path.starts_with("/assets/")
+        || path.starts_with("/fonts/")
+        || path.starts_with("/images/");
+
+    if is_allowed_path {
+        return next.run(request).await;
+    }
+
+    let cookies = crate::auth::parse_cookies(request.headers());
+    let is_cookie_admin = cookies
+        .get("MANTIS_STRING_COOKIE")
+        .filter(|s| !s.is_empty())
+        .and_then(|c| db.get_user_by_cookie(c).ok().flatten())
+        .map(|u| {
+            u.enabled == 1
+                && u.access_level >= crate::models::ACCESS_ADMINISTRATOR
+                && !crate::auth::is_session_expired(&u)
+        })
+        .unwrap_or(false);
+
+    let is_bearer_admin = !is_cookie_admin
+        && request
+            .headers()
+            .get(axum::http::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .map(crate::auth::extract_bearer_token)
+            .filter(|t| !t.is_empty())
+            .and_then(|token| db.authenticate_api_token(token).ok().flatten())
+            .map(|u| u.enabled == 1 && u.access_level >= crate::models::ACCESS_ADMINISTRATOR)
+            .unwrap_or(false);
+
+    if is_cookie_admin || is_bearer_admin {
+        return next.run(request).await;
+    }
+
+    let msg = db.get_maintenance_message();
+    if path.starts_with("/api/rest/") || path == "/mcp" || path.starts_with("/mcp/") {
+        return (
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            axum::Json(serde_json::json!({ "error": msg })),
+        )
+            .into_response();
+    }
+
+    crate::views::render_maintenance_page(&msg)
+}
+
 pub fn router() -> Router<Db> {
     Router::new()
         .route("/", get(root_handler))
@@ -420,8 +481,12 @@ pub fn build_router(db: Db) -> Router {
             db.clone(),
             admin_reauth_middleware,
         ))
-        .with_state(db)
+        .with_state(db.clone())
         .merge(mcp_router)
+        .layer(axum::middleware::from_fn_with_state(
+            db,
+            maintenance_mode_middleware,
+        ))
         .layer(axum::middleware::from_fn(security_headers_middleware))
 }
 

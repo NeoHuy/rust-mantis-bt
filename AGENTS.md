@@ -129,11 +129,15 @@ docs/                           # Design specifications and implementation plans
   - `MANTIS_MAX_FAILED_LOGINS`: Consecutive failed login attempts before account lockout (default: `5`).
   - `MANTIS_LOCKOUT_SECS`: Account lockout duration in seconds after max failed attempts (default: `900` = 15 minutes).
   - `MANTIS_ALLOW_LEGACY_PLAINTEXT_PASSWORD`: Opt-in flag (`1` or `true`) to allow authentication against legacy plaintext passwords (default: false).
-- **Integrations (Jira, SendGrid, MCP):**
+  - `MANTIS_ADMIN_REAUTH`: Opt-in flag (`1` or `true`) to enforce 5-minute password re-authentication on `/manage_*` and `/adm_*` routes (also configurable via `admin_reauth_enabled` in `mantis_config_table`, default: false).
+  - `MANTIS_MAINTENANCE_MODE`: Opt-in flag (`1` or `true`) to put the site in offline maintenance mode returning HTTP `503` for non-administrators (also configurable via Manage Overview).
+- **Integrations (Jira, SMTP, SendGrid, MCP):**
   - `MANTIS_JIRA_API_TOKEN`: Optional server-side environment override for Jira API token (takes precedence over token stored in database).
   - `MANTIS_ALLOW_LOCAL_JIRA`: Opt-in flag (`1` or `true`) to allow Jira integration to connect to local/private IP addresses (SSRF guard, default: false).
   - `MANTIS_ALLOW_QUERY_TOKEN`: Set to `1` or `true` to allow `?token=` query auth on `/mcp/sse` and full-access API tokens in RSS query strings (`?token=` / `?key=`) for local dev/testing (disabled by default; prefer `Authorization: Bearer <token>` or a read-only `rss` token for feeds).
-  - `SENDGRID_API_KEY`: Enables the background email queue worker when set.
+  - `MANTIS_MAIL_DRIVER`: Mail transport selector (`auto` | `smtp` | `sendgrid`, default: `auto` preferring SMTP when `MANTIS_SMTP_HOST` is set).
+  - `MANTIS_SMTP_HOST`, `MANTIS_SMTP_PORT` (default `587`), `MANTIS_SMTP_USERNAME`, `MANTIS_SMTP_PASSWORD`, `MANTIS_SMTP_TLS` (`starttls` | `tls` | `none`, default `starttls`), `MANTIS_SMTP_FROM_EMAIL`, `MANTIS_SMTP_FROM_NAME`: SMTP email transport configuration.
+  - `SENDGRID_API_KEY`: Enables SendGrid email dispatch when set.
   - `SENDGRID_FROM_EMAIL`, `SENDGRID_FROM_NAME`, `SENDGRID_ENDPOINT`: Optional sender identity and API endpoint overrides.
 
 ---

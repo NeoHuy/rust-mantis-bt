@@ -326,7 +326,7 @@ impl Default for EmailEventRule {
             reporter: true,
             handler: true,
             monitor: true,
-            bugnotes: true,
+            bugnotes: false,
             threshold_min: 100, // > 90 means no blanket access-level broadcast by default
             threshold_max: 90,
         }
@@ -344,12 +344,7 @@ impl Default for EmailNotificationMatrix {
     fn default() -> Self {
         let mut events = BTreeMap::new();
         for &(key, _) in EMAIL_NOTIFICATION_EVENTS {
-            let mut rule = EmailEventRule::default();
-            if key == "new" {
-                rule.threshold_min = crate::models::ACCESS_DEVELOPER;
-                rule.threshold_max = crate::models::ACCESS_ADMINISTRATOR;
-            }
-            events.insert(key.to_string(), rule);
+            events.insert(key.to_string(), EmailEventRule::default());
         }
         Self { events }
     }

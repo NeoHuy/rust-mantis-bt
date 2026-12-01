@@ -123,6 +123,7 @@ fn test_render_manage_tabs_rbac() {
         active_project_id: 0,
         visible_projects: vec![],
         impersonator: None,
+        maintenance_mode: false,
     };
 
     let admin_tabs = render_manage_tabs(&make_ctx(90), "overview");

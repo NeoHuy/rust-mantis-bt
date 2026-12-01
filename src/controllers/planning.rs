@@ -1,5 +1,5 @@
 use crate::auth::AuthContext;
-use crate::controllers::parse_bool;
+use crate::controllers::{parse_bool, sanitize_error_message, url_encode};
 use crate::db::Db;
 use crate::models::{
     compute_extended_summary, BillingFilterOptions, BillingIssueSummary, Bug, BugFilter,
@@ -684,27 +684,108 @@ pub async fn manage_email_queue_page(
     }
 
     let emails = db.list_queued_emails().unwrap_or_default();
-    views::planning::render_manage_email_queue_page(&ctx, &emails, q.msg.as_deref()).into_response()
+    let transport_status = crate::mailer::MailDispatcher::from_env()
+        .map(|d| d.description())
+        .unwrap_or_else(|| "Queue-only (no SMTP or SendGrid configured)".to_string());
+    views::planning::render_manage_email_queue_page_with_transport(
+        &ctx,
+        &emails,
+        &transport_status,
+        q.msg.as_deref(),
+        q.err.as_deref(),
+    )
+    .into_response()
 }
 
 pub async fn manage_email_queue_flush(State(db): State<Db>, ctx: AuthContext) -> Response {
     if ctx.user.access_level < 90 {
         return forbidden(&ctx, "Administrator access required.");
     }
-    if let Some(mailer) = crate::mailer::SendGridMailer::from_env() {
-        match mailer.dispatch_pending_queue(&db).await {
+    if let Some(dispatcher) = crate::mailer::MailDispatcher::from_env() {
+        match dispatcher.dispatch_pending_queue(&db).await {
             Ok(count) => {
-                let msg = format!("Email+queue+dispatched+({}+sent)", count);
-                Redirect::to(&format!("/manage_email_queue_page?msg={}", msg)).into_response()
+                let msg = format!(
+                    "Email queue dispatched via {} ({} sent)",
+                    dispatcher.driver_name(),
+                    count
+                );
+                Redirect::to(&format!(
+                    "/manage_email_queue_page?msg={}",
+                    url_encode(&msg)
+                ))
+                .into_response()
             }
             Err(e) => {
-                let msg = format!("Failed+to+dispatch+emails:+{}", e);
-                Redirect::to(&format!("/manage_email_queue_page?msg={}", msg)).into_response()
+                let msg = format!(
+                    "Failed to dispatch emails via {}: {}",
+                    dispatcher.driver_name(),
+                    sanitize_error_message(&e)
+                );
+                Redirect::to(&format!(
+                    "/manage_email_queue_page?err={}",
+                    url_encode(&msg)
+                ))
+                .into_response()
             }
         }
     } else {
         let _ = db.flush_email_queue();
         Redirect::to("/manage_email_queue_page?msg=Email+queue+flushed").into_response()
+    }
+}
+
+#[derive(Deserialize)]
+pub struct TestEmailForm {
+    pub to_email: Option<String>,
+}
+
+pub async fn manage_email_test(
+    ctx: AuthContext,
+    axum::Form(form): axum::Form<TestEmailForm>,
+) -> Response {
+    if ctx.user.access_level < 90 {
+        return forbidden(&ctx, "Administrator access required.");
+    }
+    let to_addr = form
+        .to_email
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(ctx.user.email.trim());
+    if to_addr.is_empty() {
+        return Redirect::to("/manage_email_queue_page?err=Recipient+email+address+is+required")
+            .into_response();
+    }
+    match crate::mailer::MailDispatcher::from_env() {
+        Some(dispatcher) => {
+            match dispatcher
+                .send(
+                    to_addr,
+                    "MantisBT Test Email",
+                    "This is a test email from rust-mantis-bt.",
+                )
+                .await
+            {
+                Ok(()) => Redirect::to(&format!(
+                    "/manage_email_queue_page?msg={}",
+                    url_encode(&format!(
+                        "Test email sent to {} via {}",
+                        to_addr,
+                        dispatcher.driver_name()
+                    ))
+                ))
+                .into_response(),
+                Err(e) => Redirect::to(&format!(
+                    "/manage_email_queue_page?err={}",
+                    url_encode(&sanitize_error_message(&e))
+                ))
+                .into_response(),
+            }
+        }
+        None => {
+            Redirect::to("/manage_email_queue_page?err=No+SMTP+or+SendGrid+transport+is+configured")
+                .into_response()
+        }
     }
 }
 
@@ -736,6 +817,7 @@ pub fn router() -> Router<Db> {
         .route("/news_delete/:id", post(news_delete))
         .route("/manage_email_queue_page", get(manage_email_queue_page))
         .route("/manage_email_queue_flush", post(manage_email_queue_flush))
+        .route("/manage_email_test", post(manage_email_test))
         .route("/manage_email_delete/:id", post(manage_email_delete))
 }
 

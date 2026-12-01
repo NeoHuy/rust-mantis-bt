@@ -22,6 +22,7 @@ fn make_ctx(access_level: i32) -> AuthContext {
         active_project_id: 1,
         visible_projects: vec![],
         impersonator: None,
+        maintenance_mode: false,
     }
 }
 
@@ -69,5 +70,5 @@ fn test_proj_doc_does_not_trigger_manage_tabs_or_sidebar() {
     assert!(!html.contains(r#"class="nav-tabs""#));
     assert!(html.contains(r#"class="flash-message""#));
     assert!(html.contains(r#"<li class="active"><a href="/proj_doc_page" title="Docs">"#));
-    assert!(!html.contains(r#"<li class="active"><a href="/manage_overview_page">"#));
+    assert!(!html.contains(r#"<li class="active"><a href="/manage_overview_page" title="Manage">"#));
 }

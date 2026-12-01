@@ -92,6 +92,7 @@ fn test_render_account_page() {
         active_project_id: 0,
         visible_projects: vec![],
         impersonator: None,
+        maintenance_mode: false,
     };
 
     let out = render_account_page(&ctx, Some("Account updated"));

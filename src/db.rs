@@ -1681,8 +1681,17 @@ impl Db {
         project_id: i64,
         user_id: i64,
     ) -> EmailNotificationMatrix {
+        let conn = self.conn();
+        Self::query_email_notification_matrix(&conn, project_id, user_id)
+    }
+
+    pub(crate) fn query_email_notification_matrix(
+        conn: &Connection,
+        project_id: i64,
+        user_id: i64,
+    ) -> EmailNotificationMatrix {
         if let Ok(Some(cfg)) =
-            self.get_effective_config(CONFIG_EMAIL_NOTIFICATIONS, project_id, user_id)
+            Self::query_effective_config(conn, CONFIG_EMAIL_NOTIFICATIONS, project_id, user_id)
         {
             if let Ok(parsed) = serde_json::from_str::<EmailNotificationMatrix>(&cfg.value) {
                 return parsed;
@@ -8230,12 +8239,63 @@ impl Db {
             .map(|u| u.to_ascii_lowercase())
             .collect();
 
+        let matrix = Self::query_email_notification_matrix(conn, bug.project_id, 0);
+        // Match only the fixed verb segment between `] ` and `:` in `event_subject`
+        // so user-controlled bug summaries or descriptions cannot spoof event routing.
+        let subj_verb = event_subject
+            .split_once("] ")
+            .map(|(_, rest)| rest.split(':').next().unwrap_or(rest))
+            .unwrap_or(event_subject)
+            .to_ascii_lowercase();
+        let event_key = if subj_verb.contains("new issue") {
+            "new"
+        } else if subj_verb.contains("note added") || subj_verb.contains("bugnote") {
+            "bugnote"
+        } else if subj_verb.contains("status changed to resolved") {
+            "resolved"
+        } else if subj_verb.contains("status changed to closed") {
+            "closed"
+        } else if subj_verb.contains("reopened") {
+            "reopened"
+        } else if subj_verb.contains("assigned") {
+            "assigned"
+        } else if subj_verb.contains("status changed to feedback") {
+            "feedback"
+        } else if subj_verb.contains("status changed to acknowledged") {
+            "acknowledged"
+        } else if subj_verb.contains("status changed to confirmed") {
+            "confirmed"
+        } else if subj_verb.contains("relationship") {
+            "relationship"
+        } else {
+            "status"
+        };
+        let rule = matrix.rule_for(event_key);
+
+        let user_wants_email = |u_id: i64| -> bool {
+            let pref = Self::query_effective_user_pref(conn, u_id, bug.project_id);
+            let (enabled, min_sev) = match event_key {
+                "new" => (pref.email_on_new, pref.email_on_new_min_severity),
+                "assigned" => (pref.email_on_assigned, pref.email_on_assigned_min_severity),
+                "feedback" => (pref.email_on_feedback, pref.email_on_feedback_min_severity),
+                "resolved" => (pref.email_on_resolved, pref.email_on_resolved_min_severity),
+                "closed" => (pref.email_on_closed, pref.email_on_closed_min_severity),
+                "reopened" => (pref.email_on_reopened, pref.email_on_reopened_min_severity),
+                "bugnote" => (pref.email_on_bugnote, pref.email_on_bugnote_min_severity),
+                _ => (pref.email_on_status, pref.email_on_status_min_severity),
+            };
+            enabled != 0 && bug.severity >= min_sev
+        };
+
         let needs_access_check = bug.view_state == 50 || min_access > 10;
         let can_receive = |u: &User| -> bool {
             if u.enabled == 0 || u.email.trim().is_empty() {
                 return false;
             }
             if exclude_set.contains(&u.username.to_ascii_lowercase()) {
+                return false;
+            }
+            if !user_wants_email(u.id) {
                 return false;
             }
             if needs_access_check {
@@ -8252,12 +8312,14 @@ impl Db {
         };
 
         let mut recipients = HashSet::new();
-        if let Ok(Some(reporter)) = Self::query_user_by_id(conn, bug.reporter_id) {
-            if can_receive(&reporter) {
-                recipients.insert(reporter.email.trim().to_string());
+        if rule.reporter {
+            if let Ok(Some(reporter)) = Self::query_user_by_id(conn, bug.reporter_id) {
+                if can_receive(&reporter) {
+                    recipients.insert(reporter.email.trim().to_string());
+                }
             }
         }
-        if bug.handler_id > 0 {
+        if rule.handler && bug.handler_id > 0 {
             if let Ok(Some(handler)) = Self::query_user_by_id(conn, bug.handler_id) {
                 if can_receive(&handler) {
                     recipients.insert(handler.email.trim().to_string());
@@ -8276,18 +8338,60 @@ impl Db {
             }
         }
 
-        if let Ok(mut stmt) = conn.prepare(
-            "SELECT u.id, u.username, u.realname, u.email, u.password, u.enabled, u.protected,
-                    u.access_level, u.login_count, u.lost_password_request_count, u.failed_login_count,
-                    u.cookie_string, u.last_visit, u.date_created
-             FROM mantis_bug_monitor_table bm
-             JOIN mantis_user_table u ON bm.user_id = u.id
-             WHERE bm.bug_id = ?1 AND u.enabled != 0",
-        ) {
-            if let Ok(rows) = stmt.query_map(params![bug_id], Self::map_user_row) {
-                for u in rows.flatten() {
-                    if can_receive(&u) {
-                        recipients.insert(u.email.trim().to_string());
+        if rule.monitor {
+            if let Ok(mut stmt) = conn.prepare(
+                "SELECT u.id, u.username, u.realname, u.email, u.password, u.enabled, u.protected,
+                        u.access_level, u.login_count, u.lost_password_request_count, u.failed_login_count,
+                        u.cookie_string, u.last_visit, u.date_created
+                 FROM mantis_bug_monitor_table bm
+                 JOIN mantis_user_table u ON bm.user_id = u.id
+                 WHERE bm.bug_id = ?1 AND u.enabled != 0",
+            ) {
+                if let Ok(rows) = stmt.query_map(params![bug_id], Self::map_user_row) {
+                    for u in rows.flatten() {
+                        if can_receive(&u) {
+                            recipients.insert(u.email.trim().to_string());
+                        }
+                    }
+                }
+            }
+        }
+
+        if rule.bugnotes {
+            if let Ok(mut stmt) = conn.prepare(
+                "SELECT DISTINCT u.id, u.username, u.realname, u.email, u.password, u.enabled, u.protected,
+                        u.access_level, u.login_count, u.lost_password_request_count, u.failed_login_count,
+                        u.cookie_string, u.last_visit, u.date_created
+                 FROM mantis_bugnote_table bn
+                 JOIN mantis_user_table u ON bn.reporter_id = u.id
+                 WHERE bn.bug_id = ?1 AND u.enabled != 0 AND (bn.view_state = 10 OR u.access_level >= 55)",
+            ) {
+                if let Ok(rows) = stmt.query_map(params![bug_id], Self::map_user_row) {
+                    for u in rows.flatten() {
+                        if can_receive(&u) {
+                            recipients.insert(u.email.trim().to_string());
+                        }
+                    }
+                }
+            }
+        }
+
+        if rule.threshold_min <= rule.threshold_max && rule.threshold_min <= 90 {
+            if let Ok(mut stmt) = conn.prepare(
+                "SELECT id, username, realname, email, password, enabled, protected,
+                        access_level, login_count, lost_password_request_count, failed_login_count,
+                        cookie_string, last_visit, date_created
+                 FROM mantis_user_table
+                 WHERE enabled != 0",
+            ) {
+                if let Ok(rows) = stmt.query_map([], Self::map_user_row) {
+                    for u in rows.flatten() {
+                        let eff = Self::query_effective_access_level(conn, &u, bug.project_id)
+                            .unwrap_or(0);
+                        if eff >= rule.threshold_min && eff <= rule.threshold_max && can_receive(&u)
+                        {
+                            recipients.insert(u.email.trim().to_string());
+                        }
                     }
                 }
             }
@@ -9691,6 +9795,14 @@ impl Db {
         project_id: i64,
     ) -> rusqlite::Result<Option<UserPref>> {
         let conn = self.conn();
+        Self::query_user_pref(&conn, user_id, project_id)
+    }
+
+    pub(crate) fn query_user_pref(
+        conn: &Connection,
+        user_id: i64,
+        project_id: i64,
+    ) -> rusqlite::Result<Option<UserPref>> {
         match conn.query_row(
             "SELECT id, user_id, project_id, default_project, refresh_delay, redirect_delay,
                     bugnote_order, email_on_new, email_on_assigned, email_on_feedback,
@@ -9713,12 +9825,21 @@ impl Db {
     }
 
     pub fn get_effective_user_pref(&self, user_id: i64, project_id: i64) -> UserPref {
+        let conn = self.conn();
+        Self::query_effective_user_pref(&conn, user_id, project_id)
+    }
+
+    pub(crate) fn query_effective_user_pref(
+        conn: &Connection,
+        user_id: i64,
+        project_id: i64,
+    ) -> UserPref {
         if project_id > 0 {
-            if let Ok(Some(p)) = self.get_user_pref(user_id, project_id) {
+            if let Ok(Some(p)) = Self::query_user_pref(conn, user_id, project_id) {
                 return p;
             }
         }
-        if let Ok(Some(p)) = self.get_user_pref(user_id, 0) {
+        if let Ok(Some(p)) = Self::query_user_pref(conn, user_id, 0) {
             return p;
         }
         UserPref {
@@ -10638,6 +10759,270 @@ impl Db {
             }
         }
         Ok(())
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 4 M3: System Checks, Attachment Migration & Maintenance Mode
+    // -------------------------------------------------------------------------
+
+    pub fn is_maintenance_mode_enabled(&self) -> bool {
+        if crate::models::env_flag_enabled("MANTIS_MAINTENANCE_MODE") {
+            return true;
+        }
+        self.get_effective_config("maintenance_mode", 0, 0)
+            .ok()
+            .flatten()
+            .map(|c| {
+                let v = c.value.trim().to_ascii_lowercase();
+                v == "1" || v == "true"
+            })
+            .unwrap_or(false)
+    }
+
+    pub fn get_maintenance_message(&self) -> String {
+        self.get_effective_config("maintenance_message", 0, 0)
+            .ok()
+            .flatten()
+            .map(|c| c.value.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| {
+                "MantisBT is currently offline for scheduled maintenance. Please check back shortly."
+                    .to_string()
+            })
+    }
+
+    pub fn set_maintenance_mode(&self, enabled: bool, message: &str) -> rusqlite::Result<()> {
+        self.set_config_entry(
+            "maintenance_mode",
+            0,
+            0,
+            90,
+            crate::models::CONFIG_TYPE_INT,
+            if enabled { "1" } else { "0" },
+        )?;
+        if !message.trim().is_empty() {
+            self.set_config_entry(
+                "maintenance_message",
+                0,
+                0,
+                90,
+                crate::models::CONFIG_TYPE_STRING,
+                message.trim(),
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn get_extended_site_stats(&self) -> crate::models::ExtendedSiteStats {
+        let conn = self.conn();
+        let project_files_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM mantis_project_file_table", [], |r| {
+                r.get(0)
+            })
+            .unwrap_or(0);
+        let revisions_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM mantis_bug_revision_table", [], |r| {
+                r.get(0)
+            })
+            .unwrap_or(0);
+        let tokens_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM mantis_user_token_table", [], |r| {
+                r.get(0)
+            })
+            .unwrap_or(0);
+        let journal_mode: String = conn
+            .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+            .unwrap_or_else(|_| "unknown".to_string());
+        let quick_check: String = conn
+            .query_row("PRAGMA quick_check", [], |r| r.get(0))
+            .unwrap_or_else(|_| "fail".to_string());
+        let page_count: i64 = conn
+            .query_row("PRAGMA page_count", [], |r| r.get(0))
+            .unwrap_or(0);
+        let page_size: i64 = conn
+            .query_row("PRAGMA page_size", [], |r| r.get(0))
+            .unwrap_or(0);
+        let admin_pw_opt: Option<String> = conn
+            .query_row(
+                "SELECT password FROM mantis_user_table WHERE username = 'administrator' LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .ok();
+        drop(conn);
+
+        let default_admin_password_unchanged = admin_pw_opt
+            .map(|pw| crate::auth::verify_password("root", &pw))
+            .unwrap_or(false);
+
+        crate::models::ExtendedSiteStats {
+            project_files_count,
+            revisions_count,
+            tokens_count,
+            db_size_bytes: page_count.saturating_mul(page_size),
+            journal_mode,
+            quick_check_ok: quick_check.eq_ignore_ascii_case("ok"),
+            default_admin_password_unchanged,
+        }
+    }
+
+    pub fn migrate_attachments(
+        &self,
+        direction: &str,
+        upload_dir: Option<&str>,
+    ) -> Result<crate::models::AttachmentMigrationReport, String> {
+        let dir = upload_dir
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                "MANTIS_UPLOAD_DIR must be configured to migrate attachments.".to_string()
+            })?;
+        let dir_path = std::path::Path::new(dir);
+
+        let mut report = crate::models::AttachmentMigrationReport::default();
+
+        if direction == "db_to_disk" {
+            std::fs::create_dir_all(dir_path)
+                .map_err(|e| format!("Failed to create upload directory: {}", e))?;
+
+            let mut migrate_table = |select_ids_sql: &str,
+                                     select_content_sql: &str,
+                                     update_sql: &str,
+                                     prefix: &str|
+             -> Result<(), String> {
+                let ids: Vec<(i64, String, i64)> = {
+                    let conn = self.conn();
+                    let mut stmt = conn.prepare(select_ids_sql).map_err(|e| e.to_string())?;
+                    let mapped = stmt
+                        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                        .map_err(|e| e.to_string())?;
+                    mapped
+                        .collect::<rusqlite::Result<Vec<_>>>()
+                        .map_err(|e| e.to_string())?
+                };
+                for (id, diskfile, content_len) in ids {
+                    if !diskfile.is_empty() || content_len <= 0 {
+                        report.skipped += 1;
+                        continue;
+                    }
+                    let content: Vec<u8> = {
+                        let conn = self.conn();
+                        match conn.query_row(select_content_sql, params![id], |r| r.get(0)) {
+                            Ok(b) => b,
+                            Err(_) => {
+                                report.failed += 1;
+                                continue;
+                            }
+                        }
+                    };
+                    if content.is_empty() {
+                        report.skipped += 1;
+                        continue;
+                    }
+                    let unique = format!(
+                        "{}_mig_{}_{}",
+                        prefix,
+                        id,
+                        crate::auth::generate_cookie_string()
+                    );
+                    let target = dir_path.join(&unique);
+                    if std::fs::write(&target, &content).is_err() {
+                        report.failed += 1;
+                        continue;
+                    }
+                    let verified = std::fs::metadata(&target)
+                        .map(|m| m.len() as usize == content.len())
+                        .unwrap_or(false);
+                    if !verified {
+                        let _ = std::fs::remove_file(&target);
+                        report.failed += 1;
+                        continue;
+                    }
+                    let updated = {
+                        let conn = self.conn();
+                        conn.execute(update_sql, params![unique, dir, id]).is_ok()
+                    };
+                    if updated {
+                        report.migrated += 1;
+                    } else {
+                        let _ = std::fs::remove_file(&target);
+                        report.failed += 1;
+                    }
+                }
+                Ok(())
+            };
+
+            migrate_table(
+                "SELECT id, diskfile, LENGTH(content) FROM mantis_bug_file_table",
+                "SELECT content FROM mantis_bug_file_table WHERE id = ?1",
+                "UPDATE mantis_bug_file_table SET diskfile = ?1, folder = ?2, content = X'' WHERE id = ?3",
+                "bug",
+            )?;
+            migrate_table(
+                "SELECT id, diskfile, LENGTH(content) FROM mantis_project_file_table",
+                "SELECT content FROM mantis_project_file_table WHERE id = ?1",
+                "UPDATE mantis_project_file_table SET diskfile = ?1, folder = ?2, content = X'' WHERE id = ?3",
+                "proj",
+            )?;
+            Ok(report)
+        } else if direction == "disk_to_db" {
+            let mut migrate_table = |select_ids_sql: &str,
+                                     update_sql: &str|
+             -> Result<(), String> {
+                let ids: Vec<(i64, String, i64)> = {
+                    let conn = self.conn();
+                    let mut stmt = conn.prepare(select_ids_sql).map_err(|e| e.to_string())?;
+                    let mapped = stmt
+                        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                        .map_err(|e| e.to_string())?;
+                    mapped
+                        .collect::<rusqlite::Result<Vec<_>>>()
+                        .map_err(|e| e.to_string())?
+                };
+                for (id, diskfile, content_len) in ids {
+                    if diskfile.is_empty() || content_len > 0 {
+                        report.skipped += 1;
+                        continue;
+                    }
+                    if diskfile.contains('/') || diskfile.contains('\\') || diskfile.contains("..")
+                    {
+                        report.failed += 1;
+                        continue;
+                    }
+                    let src = dir_path.join(&diskfile);
+                    let bytes = match std::fs::read(&src) {
+                        Ok(b) => b,
+                        Err(_) => {
+                            report.failed += 1;
+                            continue;
+                        }
+                    };
+                    let updated = {
+                        let conn = self.conn();
+                        conn.execute(update_sql, params![bytes, id]).is_ok()
+                    };
+                    if updated {
+                        let _ = std::fs::remove_file(&src);
+                        report.migrated += 1;
+                    } else {
+                        report.failed += 1;
+                    }
+                }
+                Ok(())
+            };
+
+            migrate_table(
+                "SELECT id, diskfile, LENGTH(content) FROM mantis_bug_file_table",
+                "UPDATE mantis_bug_file_table SET content = ?1, diskfile = '', folder = '' WHERE id = ?2",
+            )?;
+            migrate_table(
+                "SELECT id, diskfile, LENGTH(content) FROM mantis_project_file_table",
+                "UPDATE mantis_project_file_table SET content = ?1, diskfile = '', folder = '' WHERE id = ?2",
+            )?;
+            Ok(report)
+        } else {
+            Err("Invalid migration direction.".to_string())
+        }
     }
 }
 

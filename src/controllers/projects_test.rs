@@ -63,6 +63,7 @@ fn test_require_manager_guard() {
         active_project_id: 0,
         visible_projects: vec![],
         impersonator: None,
+        maintenance_mode: false,
     };
     assert!(require_manager(&dev_ctx).is_some());
 
@@ -87,6 +88,7 @@ fn test_require_manager_guard() {
         active_project_id: 0,
         visible_projects: vec![],
         impersonator: None,
+        maintenance_mode: false,
     };
     assert!(require_manager(&mgr_ctx).is_none());
 }

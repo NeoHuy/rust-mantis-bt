@@ -212,13 +212,13 @@ pub async fn manage_user_edit_page(
         }
     };
 
-    let flash = match q.flash.as_deref() {
-        Some("proj_added") => Some("Project assigned to user."),
-        Some("proj_removed") => Some("Project removed from user."),
-        Some("proj_error") => Some("Failed to update user project assignment."),
-        _ => None,
+    let (flash, err) = match q.flash.as_deref() {
+        Some("proj_added") => (Some("Project assigned to user."), None),
+        Some("proj_removed") => (Some("Project removed from user."), None),
+        Some("proj_error") => (None, Some("Failed to update user project assignment.")),
+        _ => (None, None),
     };
-    let mut html = views::users::render_user_edit_page_with_flash(&ctx, &target_user, flash);
+    let mut html = views::users::render_user_edit_page_with_flash(&ctx, &target_user, flash, err);
     let memberships = db.list_user_project_memberships(id).unwrap_or_default();
     let all_projects = db.list_all_projects().unwrap_or_default();
     let extra = views::users::render_user_edit_extra_sections(

@@ -246,6 +246,15 @@ pub fn render_user_create_page(ctx: &AuthContext) -> Html<String> {
 }
 
 pub fn render_user_edit_page(ctx: &AuthContext, target_user: &User) -> Html<String> {
+    render_user_edit_page_with_flash(ctx, target_user, None, None)
+}
+
+pub fn render_user_edit_page_with_flash(
+    ctx: &AuthContext,
+    target_user: &User,
+    flash: Option<&str>,
+    err: Option<&str>,
+) -> Html<String> {
     let levels = [10, 25, 40, 55, 70, 90];
     let mut level_opts = String::new();
     for lvl in levels {
@@ -289,8 +298,12 @@ pub fn render_user_edit_page(ctx: &AuthContext, target_user: &User) -> Html<Stri
         String::new()
     };
 
+    let err_html = err
+        .map(|e| format!(r#"<div class="flash-error">{}</div>"#, html_escape(e)))
+        .unwrap_or_default();
     let content = format!(
         r#"
+        {}
         <div class="widget-box widget-color-blue2">
             <div class="widget-header">
                 <h4 class="widget-title"><i class="fa fa-pencil" aria-hidden="true"></i> Edit User: {}</h4>
@@ -346,6 +359,7 @@ pub fn render_user_edit_page(ctx: &AuthContext, target_user: &User) -> Html<Stri
             </div>
         </div>
         "#,
+        err_html,
         html_escape(&target_user.username),
         target_user.id,
         html_escape(&target_user.username),
@@ -357,7 +371,7 @@ pub fn render_user_edit_page(ctx: &AuthContext, target_user: &User) -> Html<Stri
         delete_btn,
     );
 
-    render_layout("Edit User", ctx, None, &content)
+    render_layout("Edit User", ctx, flash, &content)
 }
 
 pub fn render_user_create_error(ctx: &AuthContext, err: &str) -> (StatusCode, Html<String>) {

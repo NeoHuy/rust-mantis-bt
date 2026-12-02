@@ -185,14 +185,63 @@ async fn test_p4_m3_system_checks_attachment_migration_and_maintenance_mode() {
     assert!(!meta_disk.diskfile.is_empty());
     assert_eq!(meta_disk.folder, tmp_dir.to_str().unwrap());
 
+    // Regression check: rows in mantis_bug_file_table uploaded when MANTIS_UPLOAD_DIR is set
+    // have content = NULL. Both db_to_disk (skip) and disk_to_db (migrate) must handle it cleanly.
+    let bug_id = db
+        .create_bug(
+            pid,
+            admin_id,
+            1,
+            "Null content bug",
+            "Desc",
+            "",
+            "",
+            30,
+            50,
+            10,
+            "",
+            "",
+            "",
+            "",
+            10,
+        )
+        .unwrap();
+    let null_diskfile = "bug_null_test.txt";
+    std::fs::write(tmp_dir.join(null_diskfile), b"disk-only-bytes").unwrap();
+    let null_bug_file_id = {
+        let conn = db.conn();
+        conn.execute(
+            "INSERT INTO mantis_bug_file_table (bug_id, title, description, diskfile, filename, folder, filesize, file_type, date_added, content, user_id)
+             VALUES (?1, '', '', ?2, 'null_test.txt', '', 15, 'text/plain', 0, NULL, ?3)",
+            rusqlite::params![bug_id, null_diskfile, admin_id],
+        )
+        .unwrap();
+        let inserted_id = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO mantis_bug_file_table (bug_id, title, description, diskfile, filename, folder, filesize, file_type, date_added, content, user_id)
+             VALUES (?1, '', '', '', 'empty_null_test.txt', '', 0, 'text/plain', 0, NULL, ?2)",
+            rusqlite::params![bug_id, admin_id],
+        )
+        .unwrap();
+        inserted_id
+    };
+    let rep_skip_null = db
+        .migrate_attachments("db_to_disk", tmp_dir.to_str())
+        .unwrap();
+    assert_eq!(rep_skip_null.skipped, 3);
+    assert_eq!(rep_skip_null.failed, 0);
+
     let rep_to_db = db
         .migrate_attachments("disk_to_db", tmp_dir.to_str())
         .unwrap();
-    assert_eq!(rep_to_db.migrated, 1);
+    assert_eq!(rep_to_db.migrated, 2);
     assert_eq!(rep_to_db.failed, 0);
     let (meta_db, bytes) = db.get_project_file_content(doc_id).unwrap().unwrap();
     assert!(meta_db.diskfile.is_empty());
     assert_eq!(bytes, b"migration-payload-123");
+    let (bug_meta, bug_bytes) = db.get_bug_file(null_bug_file_id, "").unwrap().unwrap();
+    assert!(bug_meta.diskfile.is_empty());
+    assert_eq!(bug_bytes, b"disk-only-bytes");
     let _ = std::fs::remove_dir_all(&tmp_dir);
 
     // 3. Maintenance Mode: 503 for non-admin & REST API, 200 for Admin & /login

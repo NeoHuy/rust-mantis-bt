@@ -239,10 +239,7 @@ async fn test_p4_m3_system_checks_attachment_migration_and_maintenance_mode() {
     let (meta_db, bytes) = db.get_project_file_content(doc_id).unwrap().unwrap();
     assert!(meta_db.diskfile.is_empty());
     assert_eq!(bytes, b"migration-payload-123");
-    let (bug_meta, bug_bytes) = db
-        .get_bug_file(null_bug_file_id, "null_test.txt")
-        .unwrap()
-        .unwrap();
+    let (bug_meta, bug_bytes) = db.get_bug_file(null_bug_file_id, "").unwrap().unwrap();
     assert!(bug_meta.diskfile.is_empty());
     assert_eq!(bug_bytes, b"disk-only-bytes");
     let _ = std::fs::remove_dir_all(&tmp_dir);

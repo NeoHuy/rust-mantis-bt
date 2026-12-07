@@ -1703,7 +1703,7 @@ pub async fn bug_report_page(
     let profiles = db
         .list_available_profiles_for_user(ctx.user.id)
         .unwrap_or_default();
-    let html = views::bugs::render_bug_report_page(
+    let html = views::bugs::render_bug_report_page_with_thresholds(
         &ctx,
         &project_opts,
         &cat_pairs,
@@ -1716,6 +1716,7 @@ pub async fn bug_report_page(
         q.msg.as_deref(),
         verified_created_bug_id,
         verified_created_bug_id.is_some(),
+        &report_thresholds,
     );
     views::bugs::inject_profile_selector(html, &profiles).into_response()
 }
@@ -1838,8 +1839,8 @@ pub async fn bug_report(
         .and_then(|v| v.trim().parse::<i64>().ok())
         .filter(|&hid| hid > 0);
     if let Some(hid) = requested_handler_id {
-        if eff < 55 {
-            return forbidden(&ctx, "Developer access required to assign issues.");
+        if eff < thresholds.assign_bug {
+            return forbidden(&ctx, "Insufficient access to assign issues.");
         }
         match db.get_user_by_id(hid) {
             Ok(Some(target_user)) => {
@@ -1854,11 +1855,14 @@ pub async fn bug_report(
                 let target_eff = db
                     .effective_access_level(&target_user, project_id)
                     .unwrap_or(0);
-                if target_eff < 55 {
+                let target_thresholds = db.get_workflow_thresholds(project_id, target_user.id);
+                if target_eff < target_thresholds.handle_bug {
                     return Redirect::to(&format!(
                         "/bug_report_page?project_id={}&err={}",
                         project_id,
-                        url_encode("Assigned user does not have Developer access on this project.")
+                        url_encode(
+                            "Assigned user does not have handle_bug access on this project."
+                        )
                     ))
                     .into_response();
                 }

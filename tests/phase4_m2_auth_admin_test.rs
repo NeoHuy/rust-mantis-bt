@@ -629,16 +629,78 @@ async fn test_phase4_m2_review_fixes_auth_copy_prefs() {
     // Replaying imp_tok with rotated cookie fails
     let rotated_admin_cookie = db.get_user_by_id(admin_id).unwrap().unwrap().cookie_string;
     assert_ne!(rotated_admin_cookie, admin_cookie);
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/my_view_page")
+                .header(
+                    "cookie",
+                    format!(
+                        "MANTIS_STRING_COOKIE={}; MANTIS_IMPERSONATOR_COOKIE={}",
+                        rotated_admin_cookie, imp_tok
+                    ),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let body = response_text(res).await;
+    assert!(!body.contains("Stop Impersonating"));
+    assert!(body.contains("m2_admin"));
 
-    // 6. Admin reauth expiration (> 300s) & stale POST rejection
+    // 6. Admin reauth fresh -> expired (> 300s) & stale POST rejection
     db.set_config("admin_reauth_enabled", 0, 0, "true").unwrap();
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/login_reauth")
+                .header(
+                    "cookie",
+                    format!("MANTIS_STRING_COOKIE={}", rotated_admin_cookie),
+                )
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(
+                    "password=AdminPass123%21&return_to=/manage_overview_page",
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/manage_overview_page")
+                .header(
+                    "cookie",
+                    format!("MANTIS_STRING_COOKIE={}", rotated_admin_cookie),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+
+    // Expire last_reauth_at past 300s window
     let stale_ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64
         - 400;
-    db.set_config("admin_reauth_at", 0, admin_id, &stale_ts.to_string())
+    {
+        let conn = db.conn();
+        conn.execute(
+            "UPDATE mantis_user_table SET last_reauth_at = ?1 WHERE id = ?2",
+            rusqlite::params![stale_ts, admin_id],
+        )
         .unwrap();
+    }
     let res = app
         .clone()
         .oneshot(

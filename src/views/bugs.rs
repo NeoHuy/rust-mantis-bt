@@ -2763,6 +2763,40 @@ pub fn render_bug_report_page(
     created_bug_id: Option<i64>,
     report_stay: bool,
 ) -> Html<String> {
+    let default_thresholds = crate::models::WorkflowThresholds::default();
+    render_bug_report_page_with_thresholds(
+        ctx,
+        project_opts,
+        categories,
+        selected_category_id,
+        versions,
+        assignable_users,
+        custom_fields,
+        effective_access,
+        flash_err,
+        flash_msg,
+        created_bug_id,
+        report_stay,
+        &default_thresholds,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_bug_report_page_with_thresholds(
+    ctx: &AuthContext,
+    project_opts: &[(i64, String, bool)],
+    categories: &[(i64, String)],
+    selected_category_id: Option<i64>,
+    versions: &[ProjectVersion],
+    assignable_users: &[User],
+    custom_fields: &[CustomField],
+    effective_access: i32,
+    flash_err: Option<&str>,
+    flash_msg: Option<&str>,
+    created_bug_id: Option<i64>,
+    report_stay: bool,
+    thresholds: &crate::models::WorkflowThresholds,
+) -> Html<String> {
     let mut proj_opts = String::new();
     for (pid, pname, is_selected) in project_opts {
         let sel = if *is_selected { "selected" } else { "" };
@@ -2816,7 +2850,7 @@ pub fn render_bug_report_page(
         String::new()
     };
 
-    let assign_to_row = if effective_access >= crate::models::ACCESS_DEVELOPER {
+    let assign_to_row = if effective_access >= thresholds.assign_bug {
         let mut user_opts =
             String::from(r#"<option value="0" selected>(Unassigned / Category Default)</option>"#);
         for u in assignable_users {
@@ -3556,7 +3590,7 @@ pub fn render_bugnote_add_form_with_thresholds(
     } else {
         ""
     };
-    let time_row = if eff >= thresholds.view_private_bugnote {
+    let time_row = if eff >= 55 {
         r#"<tr>
                 <th class="category">Time Tracking (HH:MM or mins)</th>
                 <td class="input-col"><input type="text" name="time_tracking" placeholder="00:00 or minutes" class="input-w-160"></td>

@@ -3941,7 +3941,7 @@ impl Db {
 
         tx.commit().map_err(|e| e.to_string())?;
 
-        if new_priority != old_bug.priority && status_notify.is_none() {
+        if new_priority != old_bug.priority {
             let project_name = Self::helper_project_name(&conn, old_bug.project_id);
             let pri_name = BugPriority::from_i32(new_priority)
                 .map(|p| p.as_str())

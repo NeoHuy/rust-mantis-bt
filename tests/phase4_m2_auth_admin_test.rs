@@ -428,3 +428,184 @@ async fn test_p4_m2_impersonation_prune_user_proj_and_copy() {
     let dst_cats = db.list_direct_categories(p2).unwrap();
     assert!(dst_cats.iter().any(|c| c.name == "Backend"));
 }
+
+#[tokio::test]
+async fn test_phase4_m2_review_fixes_auth_copy_prefs() {
+    let db = Db::open_in_memory().unwrap();
+    let app = build_router(db.clone());
+
+    let admin_id = db
+        .create_user(
+            "m2_admin",
+            "Admin",
+            "m2_admin@example.com",
+            "AdminPass123!",
+            ACCESS_ADMINISTRATOR,
+            true,
+            false,
+        )
+        .unwrap();
+    let admin_cookie = db.get_user_by_id(admin_id).unwrap().unwrap().cookie_string;
+
+    let mgr_id = db
+        .create_user(
+            "m2_mgr",
+            "Manager",
+            "m2_mgr@example.com",
+            "MgrPass123!",
+            70,
+            true,
+            false,
+        )
+        .unwrap();
+    let mgr_cookie = db.get_user_by_id(mgr_id).unwrap().unwrap().cookie_string;
+
+    // 1. Signup verification cannot reactivate an administratively disabled account
+    db.set_config("require_email_verification", 0, 0, "true")
+        .unwrap();
+    let pending_id = db
+        .create_user(
+            "pending_u",
+            "Pending",
+            "pending_u@example.com",
+            "Pass1234!",
+            ACCESS_REPORTER,
+            false,
+            false,
+        )
+        .unwrap();
+    let verify_tok = db
+        .create_user_token(pending_id, "email_verify", "pending_u@example.com", 86400)
+        .unwrap();
+    // Admin explicitly disables pending user -> invalidates pending email_verify tokens
+    db.set_user_enabled(pending_id, false).unwrap();
+
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/verify_email?token={}", verify_tok))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(db.get_user_by_id(pending_id).unwrap().unwrap().enabled, 0);
+
+    // 2. Email change verification fails cleanly on duplicate email without consuming token
+    let change_tok = db
+        .create_user_token(mgr_id, "email_change", "m2_admin@example.com", 86400)
+        .unwrap();
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/verify_email?token={}", change_tok))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        db.get_user_by_id(mgr_id).unwrap().unwrap().email,
+        "m2_mgr@example.com"
+    );
+
+    // 3. Cross-project copy users enforces acting user's global access ceiling
+    let p_src = db
+        .create_project("CopyUserSrc", 10, 10, "Src", true)
+        .unwrap();
+    let p_dst = db
+        .create_project("CopyUserDst", 10, 10, "Dst", true)
+        .unwrap();
+    db.set_project_user(p_src, admin_id, ACCESS_ADMINISTRATOR)
+        .unwrap();
+
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/manage_proj_copy_users/{}", p_dst))
+                .header("cookie", format!("MANTIS_STRING_COOKIE={}", mgr_cookie))
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "direction=from&other_project_id={}",
+                    p_src
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+    // 4. Editing inherited project preferences preserves project_id scope
+    let global_pref = rust_mantis_bt::models::UserPref {
+        user_id: mgr_id,
+        project_id: 0,
+        refresh_delay: 15,
+        ..Default::default()
+    };
+    db.upsert_user_pref(&global_pref).unwrap();
+
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/account_prefs_page?project_id={}", p_dst))
+                .header("cookie", format!("MANTIS_STRING_COOKIE={}", mgr_cookie))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = response_text(res).await;
+    assert!(body.contains(&format!(
+        r#"<input type="hidden" name="project_id" value="{}">"#,
+        p_dst
+    )));
+
+    // 5. Impersonation cross-admin binding & logout invalidation
+    let imp_tok = db
+        .create_user_token(admin_id, "impersonation", &mgr_id.to_string(), 3600)
+        .unwrap();
+    // Manager cannot use admin's impersonation token
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/my_view_page")
+                .header(
+                    "cookie",
+                    format!(
+                        "MANTIS_STRING_COOKIE={}; MANTIS_IMPERSONATE_COOKIE={}",
+                        mgr_cookie, imp_tok
+                    ),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let body = response_text(res).await;
+    assert!(!body.contains("Stop Impersonating"));
+
+    // 6. Admin reauth stale POST rejection (> 300s)
+    db.set_config("admin_reauth_enabled", 0, 0, "true").unwrap();
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/manage_user_prune")
+                .header("cookie", format!("MANTIS_STRING_COOKIE={}", admin_cookie))
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from("min_age_days=30"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+}

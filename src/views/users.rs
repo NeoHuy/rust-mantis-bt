@@ -634,6 +634,15 @@ pub fn render_user_edit_extra_sections(
     )
 }
 
+pub fn render_impersonation_error_page(
+    ctx: &AuthContext,
+    subtitle: &str,
+    detail: &str,
+) -> axum::response::Html<String> {
+    let body = format!("<p>{}</p>", html_escape(detail));
+    crate::views::render_error_page(ctx, "Impersonation Error", Some(subtitle), &body)
+}
+
 #[cfg(test)]
 #[path = "users_test.rs"]
 mod tests;

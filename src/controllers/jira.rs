@@ -337,7 +337,7 @@ pub async fn sync_bug_with_jira(
     let eff = db
         .effective_access_level(&ctx.user, bug.project_id)
         .unwrap_or(0);
-    if eff < 55 || !Db::can_view_bug(ctx.user.id, eff, &bug) {
+    if eff < 55 || !db.can_view_bug_for_user(&ctx.user, eff, &bug) {
         return forbidden_html(
             &ctx,
             "Developer access required on this project to sync issues with Jira.",
@@ -625,7 +625,7 @@ pub async fn unlink_bug_from_jira(
     let eff = db
         .effective_access_level(&ctx.user, bug.project_id)
         .unwrap_or(0);
-    if eff < 55 || !Db::can_view_bug(ctx.user.id, eff, &bug) {
+    if eff < 55 || !db.can_view_bug_for_user(&ctx.user, eff, &bug) {
         return forbidden_html(
             &ctx,
             "Developer access required on this project to unlink issues from Jira.",

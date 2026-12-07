@@ -110,13 +110,61 @@ impl Db {
     }
 
     pub fn can_view_bug(user_id: i64, user_access: i32, bug: &Bug) -> bool {
+        Self::can_view_bug_with_threshold(user_id, user_access, bug, 55)
+    }
+
+    pub fn can_view_bug_with_threshold(
+        user_id: i64,
+        user_access: i32,
+        bug: &Bug,
+        view_private_threshold: i32,
+    ) -> bool {
         if user_access < 10 {
             return false;
         }
         if bug.view_state == 50 {
-            user_access >= 55
+            user_access >= view_private_threshold
                 || user_id == bug.reporter_id
                 || (bug.handler_id > 0 && user_id == bug.handler_id)
+        } else {
+            true
+        }
+    }
+
+    pub fn can_view_bug_for_user(&self, user: &User, user_access: i32, bug: &Bug) -> bool {
+        if user_access < 10 {
+            return false;
+        }
+        if bug.view_state == 50 {
+            let thresholds = self.get_workflow_thresholds(bug.project_id, user.id);
+            Self::can_view_bug_with_threshold(
+                user.id,
+                user_access,
+                bug,
+                thresholds.view_private_bug,
+            )
+        } else {
+            true
+        }
+    }
+
+    pub(crate) fn query_can_view_bug_with_conn(
+        conn: &Connection,
+        user_id: i64,
+        user_access: i32,
+        bug: &Bug,
+    ) -> bool {
+        if user_access < 10 {
+            return false;
+        }
+        if bug.view_state == 50 {
+            let thresholds = Self::query_workflow_thresholds(conn, bug.project_id, user_id);
+            Self::can_view_bug_with_threshold(
+                user_id,
+                user_access,
+                bug,
+                thresholds.view_private_bug,
+            )
         } else {
             true
         }
@@ -1393,6 +1441,10 @@ impl Db {
             let _ = self.set_config("login_locked_until", 0, id, "0");
         }
 
+        if !enabled {
+            let _ = self.delete_user_tokens_by_purpose(id, "email_verify");
+        }
+
         Ok(())
     }
 
@@ -1612,8 +1664,17 @@ impl Db {
     }
 
     pub fn get_workflow_thresholds(&self, project_id: i64, user_id: i64) -> WorkflowThresholds {
+        let conn = self.conn();
+        Self::query_workflow_thresholds(&conn, project_id, user_id)
+    }
+
+    pub(crate) fn query_workflow_thresholds(
+        conn: &Connection,
+        project_id: i64,
+        user_id: i64,
+    ) -> WorkflowThresholds {
         if let Ok(Some(cfg)) =
-            self.get_effective_config(CONFIG_WORKFLOW_THRESHOLDS, project_id, user_id)
+            Self::query_effective_config(conn, CONFIG_WORKFLOW_THRESHOLDS, project_id, user_id)
         {
             if let Ok(parsed) = serde_json::from_str::<WorkflowThresholds>(&cfg.value) {
                 return parsed;
@@ -3247,7 +3308,7 @@ impl Db {
         let action_header = "The following issue has been SUBMITTED.";
         if let Ok(body) = self.build_mantis_email_body(&conn, bug_id, action_header, None) {
             let subject = format!("[{} {:07}] New: {}", project_name, bug_id, trimmed_summary);
-            self.notify_bug_event_filtered_with_exclude(
+            self.notify_bug_event_filtered_with_exclude_and_key(
                 &conn,
                 bug_id,
                 0,
@@ -3255,6 +3316,7 @@ impl Db {
                 mentioned_usernames,
                 &subject,
                 &body,
+                Some("new"),
             );
         }
 
@@ -3722,6 +3784,47 @@ impl Db {
         self.change_bug_status_with_exclude(bug_id, user_id, new_status, resolution, note, &[])
     }
 
+    /// Validate workflow transitions and open-blocker rules before mutating an issue.
+    pub fn can_change_bug_status(
+        &self,
+        bug_id: i64,
+        user_id: i64,
+        new_status: i32,
+    ) -> Result<(), String> {
+        let conn = self.conn();
+        let bug = Self::query_bug_by_id(&conn, bug_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("Bug {} not found", bug_id))?;
+
+        let transitions = Self::query_workflow_transitions(&conn, bug.project_id, user_id);
+        if !transitions.is_transition_allowed(bug.status, new_status) {
+            return Err(format!(
+                "Status transition from {} to {} is not allowed by workflow configuration",
+                bug.status, new_status
+            ));
+        }
+
+        if (new_status == 80 || new_status == 90)
+            && bug.status != new_status
+            && !transitions.allow_close_with_open_children
+        {
+            let blockers =
+                Self::query_open_blocking_bugs(&conn, bug_id).map_err(|e| e.to_string())?;
+            if !blockers.is_empty() {
+                let ids_str = blockers
+                    .iter()
+                    .map(|id| format!("#{:07}", id))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Err(format!(
+                    "Cannot resolve or close issue while blocking/child issues remain open: {}",
+                    ids_str
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub fn change_bug_status_with_exclude(
         &self,
         bug_id: i64,
@@ -3736,7 +3839,7 @@ impl Db {
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("Bug {} not found", bug_id))?;
 
-        let transitions = Self::query_workflow_transitions(&conn, bug.project_id, 0);
+        let transitions = Self::query_workflow_transitions(&conn, bug.project_id, user_id);
         if !transitions.is_transition_allowed(bug.status, new_status) {
             return Err(format!(
                 "Status transition from {} to {} is not allowed by workflow configuration",
@@ -3886,7 +3989,12 @@ impl Db {
         combined_excludes.extend(note_mentions.iter().cloned());
 
         if let Ok(body) = self.build_mantis_email_body(&conn, bug_id, action_header, note_ctx) {
-            self.notify_bug_event_filtered_with_exclude(
+            let event_key_override = if bug.status >= 80 && new_status < 80 {
+                Some("reopened")
+            } else {
+                None
+            };
+            self.notify_bug_event_filtered_with_exclude_and_key(
                 &conn,
                 bug_id,
                 0,
@@ -3894,6 +4002,7 @@ impl Db {
                 &combined_excludes,
                 &subject,
                 &body,
+                event_key_override,
             );
         }
 
@@ -3933,6 +4042,26 @@ impl Db {
     }
 
     pub fn assign_bug(&self, bug_id: i64, user_id: i64, handler_id: i64) -> Result<(), String> {
+        self.assign_bug_impl(bug_id, user_id, handler_id, false)
+    }
+
+    /// Assign an issue while enforcing workflow transitions, actor access, and handler eligibility.
+    pub fn assign_bug_checked(
+        &self,
+        bug_id: i64,
+        user_id: i64,
+        handler_id: i64,
+    ) -> Result<(), String> {
+        self.assign_bug_impl(bug_id, user_id, handler_id, true)
+    }
+
+    fn assign_bug_impl(
+        &self,
+        bug_id: i64,
+        user_id: i64,
+        handler_id: i64,
+        enforce_eligibility: bool,
+    ) -> Result<(), String> {
         let conn = self.conn();
         let bug = Self::query_bug_by_id(&conn, bug_id)
             .map_err(|e| e.to_string())?
@@ -3942,6 +4071,20 @@ impl Db {
             let u = Self::query_user_by_id(&conn, handler_id)
                 .map_err(|e| e.to_string())?
                 .ok_or_else(|| format!("User {} not found", handler_id))?;
+            if enforce_eligibility {
+                if u.enabled != 1 {
+                    return Err("Assigned user is disabled".to_string());
+                }
+                let target_eff =
+                    Self::query_effective_access_level(&conn, &u, bug.project_id).unwrap_or(0);
+                let target_thresholds =
+                    Self::query_workflow_thresholds(&conn, bug.project_id, handler_id);
+                if target_eff < target_thresholds.handle_bug {
+                    return Err(
+                        "Assigned user does not have handle_bug access on this project".to_string(),
+                    );
+                }
+            }
             Some(u)
         } else {
             None
@@ -3957,6 +4100,36 @@ impl Db {
         } else {
             bug.status
         };
+
+        if new_status != bug.status {
+            let transitions = Self::query_workflow_transitions(&conn, bug.project_id, user_id);
+            if !transitions.is_transition_allowed(bug.status, new_status) {
+                return Err(format!(
+                    "Status transition from {} to {} is not allowed by workflow configuration",
+                    bug.status, new_status
+                ));
+            }
+            if enforce_eligibility {
+                if let Ok(Some(actor)) = Self::query_user_by_id(&conn, user_id) {
+                    let actor_eff =
+                        Self::query_effective_access_level(&conn, &actor, bug.project_id)
+                            .unwrap_or(0);
+                    let actor_thresholds =
+                        Self::query_workflow_thresholds(&conn, bug.project_id, user_id);
+                    let required = transitions.min_access_for_status(
+                        bug.status,
+                        new_status,
+                        &actor_thresholds,
+                    );
+                    if actor_eff < required {
+                        return Err(
+                            "Insufficient access level for implicit Assigned status transition"
+                                .to_string(),
+                        );
+                    }
+                }
+            }
+        }
 
         conn.execute(
             "UPDATE mantis_bug_table
@@ -4613,7 +4786,11 @@ impl Db {
                 .build_mantis_email_body(conn, bug_id, action_header, note_ctx)
                 .unwrap_or_default();
 
-            let min_access = if view_state == 50 { 55 } else { 0 };
+            let min_access = if view_state == 50 {
+                Self::query_workflow_thresholds(conn, project_id, 0).view_private_bugnote
+            } else {
+                0
+            };
             db.notify_bug_event_filtered_with_exclude(
                 conn,
                 bug_id,
@@ -4831,6 +5008,33 @@ impl Db {
         user_access: i32,
         desc: bool,
     ) -> rusqlite::Result<Vec<Bugnote>> {
+        self.list_bugnotes_ordered_with_threshold(bug_id, user_access, desc, 55)
+    }
+
+    pub fn list_bugnotes_for_user(
+        &self,
+        bug_id: i64,
+        project_id: i64,
+        user_id: i64,
+        user_access: i32,
+        desc: bool,
+    ) -> rusqlite::Result<Vec<Bugnote>> {
+        let thresholds = self.get_workflow_thresholds(project_id, user_id);
+        self.list_bugnotes_ordered_with_threshold(
+            bug_id,
+            user_access,
+            desc,
+            thresholds.view_private_bugnote,
+        )
+    }
+
+    pub fn list_bugnotes_ordered_with_threshold(
+        &self,
+        bug_id: i64,
+        user_access: i32,
+        desc: bool,
+        view_private_threshold: i32,
+    ) -> rusqlite::Result<Vec<Bugnote>> {
         let conn = self.conn();
         let sql = if desc {
             "SELECT n.id, n.bug_id, n.reporter_id, n.bugnote_text_id, n.view_state,
@@ -4838,7 +5042,7 @@ impl Db {
                     n.time_tracking, COALESCE(t.note, '')
              FROM mantis_bugnote_table n
              LEFT JOIN mantis_bugnote_text_table t ON n.bugnote_text_id = t.id
-             WHERE n.bug_id = ?1 AND (n.view_state = 10 OR ?2 >= 55)
+             WHERE n.bug_id = ?1 AND (n.view_state = 10 OR ?2 >= ?3)
              ORDER BY n.date_submitted DESC, n.id DESC"
         } else {
             "SELECT n.id, n.bug_id, n.reporter_id, n.bugnote_text_id, n.view_state,
@@ -4846,11 +5050,14 @@ impl Db {
                     n.time_tracking, COALESCE(t.note, '')
              FROM mantis_bugnote_table n
              LEFT JOIN mantis_bugnote_text_table t ON n.bugnote_text_id = t.id
-             WHERE n.bug_id = ?1 AND (n.view_state = 10 OR ?2 >= 55)
+             WHERE n.bug_id = ?1 AND (n.view_state = 10 OR ?2 >= ?3)
              ORDER BY n.date_submitted ASC, n.id ASC"
         };
         let mut stmt = conn.prepare(sql)?;
-        let rows = stmt.query_map(params![bug_id, user_access], Self::map_bugnote_row)?;
+        let rows = stmt.query_map(
+            params![bug_id, user_access, view_private_threshold],
+            Self::map_bugnote_row,
+        )?;
         rows.collect()
     }
 
@@ -4859,11 +5066,22 @@ impl Db {
         bug_ids: &[i64],
         bug_eff_levels: &HashMap<i64, i32>,
     ) -> rusqlite::Result<HashMap<i64, Vec<Bugnote>>> {
+        self.get_bugs_bugnotes_map_for_user(bug_ids, bug_eff_levels, &HashMap::new(), 0)
+    }
+
+    pub fn get_bugs_bugnotes_map_for_user(
+        &self,
+        bug_ids: &[i64],
+        bug_eff_levels: &HashMap<i64, i32>,
+        bug_projects: &HashMap<i64, i64>,
+        user_id: i64,
+    ) -> rusqlite::Result<HashMap<i64, Vec<Bugnote>>> {
         let mut out: HashMap<i64, Vec<Bugnote>> = HashMap::new();
         if bug_ids.is_empty() {
             return Ok(out);
         }
         let conn = self.conn();
+        let mut priv_threshold_cache: HashMap<i64, i32> = HashMap::new();
         for chunk in bug_ids.chunks(200) {
             let placeholders: Vec<String> = (1..=chunk.len()).map(|i| format!("?{}", i)).collect();
             let sql = format!(
@@ -4883,7 +5101,14 @@ impl Db {
             for r in rows {
                 let note = r?;
                 let eff = bug_eff_levels.get(&note.bug_id).copied().unwrap_or(0);
-                if note.view_state == 10 || eff >= 55 {
+                let priv_thresh = if let Some(&pid) = bug_projects.get(&note.bug_id) {
+                    *priv_threshold_cache.entry(pid).or_insert_with(|| {
+                        Self::query_workflow_thresholds(&conn, pid, user_id).view_private_bugnote
+                    })
+                } else {
+                    55
+                };
+                if note.view_state == 10 || eff >= priv_thresh {
                     out.entry(note.bug_id).or_default().push(note);
                 }
             }
@@ -7147,14 +7372,15 @@ impl Db {
                     v
                 }
             };
-            if !Self::can_view_bug(user.id, eff, &b) {
+            if !self.can_view_bug_for_user(user, eff, &b) {
                 continue;
             }
             if let Some(commenter_id) = commenter_filter {
+                let thresholds = self.get_workflow_thresholds(b.project_id, user.id);
                 if commenter_id != user.id
-                    && eff < 55
+                    && eff < thresholds.view_private_bugnote
                     && !self
-                        .list_bugnotes(b.id, eff)?
+                        .list_bugnotes_for_user(b.id, b.project_id, user.id, eff, false)?
                         .iter()
                         .any(|n| n.reporter_id == commenter_id)
                 {
@@ -7380,7 +7606,7 @@ impl Db {
                         v
                     }
                 };
-                viewable_bugs.insert(*bid, Self::can_view_bug(user.id, eff, rb));
+                viewable_bugs.insert(*bid, self.can_view_bug_for_user(user, eff, rb));
             }
 
             let mut map: HashMap<i64, Vec<(i64, i32, bool)>> = HashMap::new();
@@ -8229,6 +8455,30 @@ impl Db {
         event_subject: &str,
         event_body: &str,
     ) {
+        self.notify_bug_event_filtered_with_exclude_and_key(
+            conn,
+            bug_id,
+            min_access,
+            extra_recipients,
+            exclude_usernames,
+            event_subject,
+            event_body,
+            None,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn notify_bug_event_filtered_with_exclude_and_key(
+        &self,
+        conn: &Connection,
+        bug_id: i64,
+        min_access: i32,
+        extra_recipients: &[i64],
+        exclude_usernames: &[String],
+        event_subject: &str,
+        event_body: &str,
+        event_key_override: Option<&str>,
+    ) {
         let bug = match Self::query_bug_by_id(conn, bug_id) {
             Ok(Some(b)) => b,
             _ => return,
@@ -8247,7 +8497,9 @@ impl Db {
             .map(|(_, rest)| rest.split(':').next().unwrap_or(rest))
             .unwrap_or(event_subject)
             .to_ascii_lowercase();
-        let event_key = if subj_verb.contains("new issue") {
+        let event_key = if let Some(override_key) = event_key_override {
+            override_key
+        } else if subj_verb == "new" || subj_verb.contains("new issue") {
             "new"
         } else if subj_verb.contains("note added") || subj_verb.contains("bugnote") {
             "bugnote"
@@ -8265,6 +8517,8 @@ impl Db {
             "acknowledged"
         } else if subj_verb.contains("status changed to confirmed") {
             "confirmed"
+        } else if subj_verb.contains("priority") {
+            "priority"
         } else if subj_verb.contains("relationship") {
             "relationship"
         } else {
@@ -8282,12 +8536,12 @@ impl Db {
                 "closed" => (pref.email_on_closed, pref.email_on_closed_min_severity),
                 "reopened" => (pref.email_on_reopened, pref.email_on_reopened_min_severity),
                 "bugnote" => (pref.email_on_bugnote, pref.email_on_bugnote_min_severity),
+                "priority" => (pref.email_on_priority, pref.email_on_priority_min_severity),
                 _ => (pref.email_on_status, pref.email_on_status_min_severity),
             };
             enabled != 0 && bug.severity >= min_sev
         };
 
-        let needs_access_check = bug.view_state == 50 || min_access > 10;
         let can_receive = |u: &User| -> bool {
             if u.enabled == 0 || u.email.trim().is_empty() {
                 return false;
@@ -8298,15 +8552,13 @@ impl Db {
             if !user_wants_email(u.id) {
                 return false;
             }
-            if needs_access_check {
-                let eff_access =
-                    Self::query_effective_access_level(conn, u, bug.project_id).unwrap_or(0);
-                if !Self::can_view_bug(u.id, eff_access, &bug) {
-                    return false;
-                }
-                if min_access > 10 && eff_access < min_access {
-                    return false;
-                }
+            let eff_access =
+                Self::query_effective_access_level(conn, u, bug.project_id).unwrap_or(0);
+            if !Self::query_can_view_bug_with_conn(conn, u.id, eff_access, &bug) {
+                return false;
+            }
+            if min_access > 10 && eff_access < min_access {
+                return false;
             }
             true
         };
@@ -8359,15 +8611,30 @@ impl Db {
 
         if rule.bugnotes {
             if let Ok(mut stmt) = conn.prepare(
-                "SELECT DISTINCT u.id, u.username, u.realname, u.email, u.password, u.enabled, u.protected,
+                "SELECT u.id, u.username, u.realname, u.email, u.password, u.enabled, u.protected,
                         u.access_level, u.login_count, u.lost_password_request_count, u.failed_login_count,
-                        u.cookie_string, u.last_visit, u.date_created
+                        u.cookie_string, u.last_visit, u.date_created,
+                        MAX(CASE WHEN bn.view_state = 10 THEN 1 ELSE 0 END) AS has_public_note
                  FROM mantis_bugnote_table bn
                  JOIN mantis_user_table u ON bn.reporter_id = u.id
-                 WHERE bn.bug_id = ?1 AND u.enabled != 0 AND (bn.view_state = 10 OR u.access_level >= 55)",
+                 WHERE bn.bug_id = ?1 AND u.enabled != 0
+                 GROUP BY u.id",
             ) {
-                if let Ok(rows) = stmt.query_map(params![bug_id], Self::map_user_row) {
-                    for u in rows.flatten() {
+                if let Ok(rows) = stmt.query_map(params![bug_id], |row| {
+                    let u = Self::map_user_row(row)?;
+                    let has_public: i32 = row.get(14)?;
+                    Ok((u, has_public != 0))
+                }) {
+                    for (u, has_public) in rows.flatten() {
+                        if !has_public {
+                            let eff = Self::query_effective_access_level(conn, &u, bug.project_id)
+                                .unwrap_or(0);
+                            let priv_thresh = Self::query_workflow_thresholds(conn, bug.project_id, u.id)
+                                .view_private_bugnote;
+                            if eff < priv_thresh {
+                                continue;
+                            }
+                        }
                         if can_receive(&u) {
                             recipients.insert(u.email.trim().to_string());
                         }
@@ -8524,10 +8791,21 @@ impl Db {
                 continue;
             }
             let eff = Self::query_effective_access_level(conn, &u, bug.project_id).unwrap_or(0);
-            if !Self::can_view_bug(u.id, eff, &bug) {
+            if !Self::query_can_view_bug_with_conn(conn, u.id, eff, &bug) {
                 continue;
             }
-            if is_private_note && eff < crate::models::ACCESS_DEVELOPER {
+            let thresholds = Self::query_workflow_thresholds(conn, bug.project_id, u.id);
+            if is_private_note && eff < thresholds.view_private_bugnote {
+                continue;
+            }
+            let pref = Self::query_effective_user_pref(conn, u.id, bug.project_id);
+            let (enabled, min_sev) = if context_text.contains("[Status changed") || bug.status >= 80
+            {
+                (pref.email_on_status, pref.email_on_status_min_severity)
+            } else {
+                (pref.email_on_bugnote, pref.email_on_bugnote_min_severity)
+            };
+            if enabled == 0 || bug.severity < min_sev {
                 continue;
             }
             if let Err(e) = self.enqueue_email(conn, email, &subject, &body) {
@@ -10331,12 +10609,127 @@ impl Db {
         Ok(())
     }
 
+    pub fn delete_user_tokens_by_purpose(
+        &self,
+        user_id: i64,
+        purpose: &str,
+    ) -> rusqlite::Result<()> {
+        let conn = self.conn();
+        conn.execute(
+            "DELETE FROM mantis_user_token_table WHERE user_id = ?1 AND purpose = ?2",
+            params![user_id, purpose],
+        )?;
+        Ok(())
+    }
+
+    /// Atomically verify and consume a signup `email_verify` token, enabling the user.
+    pub fn verify_signup_email_token(&self, raw_token: &str) -> Result<Option<()>, String> {
+        let token_hash = Self::hash_user_token(raw_token.trim());
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let mut conn = self.conn();
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let found: Option<(i64, i64)> = match tx.query_row(
+            "SELECT id, user_id
+             FROM mantis_user_token_table
+             WHERE token_hash = ?1 AND purpose = 'email_verify' AND used_at = 0 AND expires_at >= ?2",
+            params![token_hash, now],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ) {
+            Ok(r) => Some(r),
+            Err(rusqlite::Error::QueryReturnedNoRows) => None,
+            Err(e) => return Err(e.to_string()),
+        };
+        let Some((token_id, user_id)) = found else {
+            return Ok(None);
+        };
+        let updated = tx
+            .execute(
+                "UPDATE mantis_user_table SET enabled = 1 WHERE id = ?1",
+                params![user_id],
+            )
+            .map_err(|e| e.to_string())?;
+        if updated == 0 {
+            return Err("Account not found.".to_string());
+        }
+        tx.execute(
+            "UPDATE mantis_user_token_table SET used_at = ?1 WHERE id = ?2",
+            params![now, token_id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(Some(()))
+    }
+
+    /// Atomically verify and consume an `email_change` token, updating the user's email if unique.
+    pub fn verify_email_change_token(&self, raw_token: &str) -> Result<Option<()>, String> {
+        let token_hash = Self::hash_user_token(raw_token.trim());
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let mut conn = self.conn();
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let found: Option<(i64, i64, String)> = match tx.query_row(
+            "SELECT id, user_id, payload
+             FROM mantis_user_token_table
+             WHERE token_hash = ?1 AND purpose = 'email_change' AND used_at = 0 AND expires_at >= ?2",
+            params![token_hash, now],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ) {
+            Ok(r) => Some(r),
+            Err(rusqlite::Error::QueryReturnedNoRows) => None,
+            Err(e) => return Err(e.to_string()),
+        };
+        let Some((token_id, user_id, payload)) = found else {
+            return Ok(None);
+        };
+        let trimmed = payload.trim();
+        if trimmed.is_empty() {
+            return Err("Missing target email address in verification token.".to_string());
+        }
+        let dup: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM mantis_user_table WHERE LOWER(email) = LOWER(?1) AND id != ?2",
+                params![trimmed, user_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if dup > 0 {
+            return Err("That email address is already in use by another account.".to_string());
+        }
+        let updated = tx
+            .execute(
+                "UPDATE mantis_user_table SET email = ?1 WHERE id = ?2",
+                params![trimmed, user_id],
+            )
+            .map_err(|e| e.to_string())?;
+        if updated == 0 {
+            return Err("Account not found.".to_string());
+        }
+        tx.execute(
+            "UPDATE mantis_user_token_table SET used_at = ?1 WHERE id = ?2",
+            params![now, token_id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(Some(()))
+    }
+
     pub fn set_user_enabled(&self, user_id: i64, enabled: bool) -> rusqlite::Result<()> {
         let conn = self.conn();
         conn.execute(
             "UPDATE mantis_user_table SET enabled = ?1 WHERE id = ?2",
             params![if enabled { 1 } else { 0 }, user_id],
         )?;
+        if !enabled {
+            conn.execute(
+                "DELETE FROM mantis_user_token_table WHERE user_id = ?1 AND purpose = 'email_verify'",
+                params![user_id],
+            )?;
+        }
         Ok(())
     }
 
@@ -10533,6 +10926,46 @@ impl Db {
         Ok(n)
     }
 
+    /// Copy project memberships while enforcing the acting user's global access level ceiling.
+    pub fn copy_project_users_with_max_level(
+        &self,
+        src_pid: i64,
+        dst_pid: i64,
+        max_access_level: i32,
+    ) -> Result<usize, String> {
+        if src_pid == dst_pid {
+            return Ok(0);
+        }
+        let conn = self.conn();
+        if max_access_level < 90 {
+            let elevated_count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*)
+                     FROM mantis_project_user_list_table
+                     WHERE project_id = ?1 AND access_level > ?2",
+                    params![src_pid, max_access_level],
+                    |r| r.get(0),
+                )
+                .map_err(|e| e.to_string())?;
+            if elevated_count > 0 {
+                return Err(format!(
+                    "Cannot copy project memberships with access level higher than your global access level ({}).",
+                    max_access_level
+                ));
+            }
+        }
+        let n = conn
+            .execute(
+                "INSERT OR IGNORE INTO mantis_project_user_list_table (project_id, user_id, access_level)
+                 SELECT ?1, user_id, access_level
+                 FROM mantis_project_user_list_table
+                 WHERE project_id = ?2",
+                params![dst_pid, src_pid],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(n)
+    }
+
     pub fn copy_project_custom_fields(
         &self,
         src_pid: i64,
@@ -10713,12 +11146,20 @@ impl Db {
 
         if let Some((meta, blob)) = row_opt {
             if !meta.diskfile.is_empty() && blob.is_empty() {
-                if let Ok(dir) = std::env::var("MANTIS_UPLOAD_DIR") {
-                    let path = std::path::Path::new(dir.trim()).join(&meta.diskfile);
-                    if let Ok(bytes) = std::fs::read(path) {
-                        return Ok(Some((meta, bytes)));
-                    }
+                if meta.diskfile.contains("..") {
+                    return Ok(None);
                 }
+                let Ok(dir) = std::env::var("MANTIS_UPLOAD_DIR") else {
+                    return Ok(None);
+                };
+                if dir.trim().is_empty() {
+                    return Ok(None);
+                }
+                let path = std::path::Path::new(dir.trim()).join(&meta.diskfile);
+                return match std::fs::read(path) {
+                    Ok(bytes) => Ok(Some((meta, bytes))),
+                    Err(_) => Ok(None),
+                };
             }
             Ok(Some((meta, blob)))
         } else {

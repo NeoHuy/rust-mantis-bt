@@ -4344,6 +4344,27 @@ pub fn render_bugnotes_section_html(
     current_user_id: i64,
     format_ctx: &crate::views::formatting::FormatContext,
 ) -> String {
+    let default_thresholds = crate::models::WorkflowThresholds::default();
+    render_bugnotes_section_html_with_thresholds(
+        notes,
+        users_map,
+        users_access_map,
+        eff,
+        current_user_id,
+        format_ctx,
+        &default_thresholds,
+    )
+}
+
+pub fn render_bugnotes_section_html_with_thresholds(
+    notes: &[Bugnote],
+    users_map: &HashMap<i64, String>,
+    users_access_map: &HashMap<i64, i32>,
+    eff: i32,
+    current_user_id: i64,
+    format_ctx: &crate::views::formatting::FormatContext,
+    thresholds: &crate::models::WorkflowThresholds,
+) -> String {
     let total_time_minutes: i32 = notes.iter().map(|n| n.time_tracking.max(0)).sum();
     let mut html = if total_time_minutes > 0 {
         format!(
@@ -4355,13 +4376,14 @@ pub fn render_bugnotes_section_html(
     } else {
         String::new()
     };
-    html.push_str(&render_bugnotes_cards(
+    html.push_str(&render_bugnotes_cards_with_thresholds(
         notes,
         users_map,
         users_access_map,
         eff,
         current_user_id,
         format_ctx,
+        thresholds,
     ));
     html
 }
@@ -4373,6 +4395,27 @@ pub fn render_bugnotes_cards(
     eff: i32,
     current_user_id: i64,
     format_ctx: &crate::views::formatting::FormatContext,
+) -> String {
+    let default_thresholds = crate::models::WorkflowThresholds::default();
+    render_bugnotes_cards_with_thresholds(
+        notes,
+        users_map,
+        users_access_map,
+        eff,
+        current_user_id,
+        format_ctx,
+        &default_thresholds,
+    )
+}
+
+pub fn render_bugnotes_cards_with_thresholds(
+    notes: &[Bugnote],
+    users_map: &HashMap<i64, String>,
+    users_access_map: &HashMap<i64, i32>,
+    eff: i32,
+    current_user_id: i64,
+    format_ctx: &crate::views::formatting::FormatContext,
+    thresholds: &crate::models::WorkflowThresholds,
 ) -> String {
     if notes.is_empty() {
         return "<p>No notes attached to this issue.</p>".to_string();
@@ -4410,9 +4453,11 @@ pub fn render_bugnotes_cards(
             String::new()
         };
 
-        let can_edit_note = eff >= 70 || (eff >= 25 && n.reporter_id == current_user_id);
-        let can_del_note = can_edit_note;
-        let can_toggle_vs = eff >= 55;
+        let can_edit_note = eff >= thresholds.update_bugnote
+            || (eff >= thresholds.bugnote_add && n.reporter_id == current_user_id);
+        let can_del_note = eff >= thresholds.delete_bugnote
+            || (eff >= thresholds.bugnote_add && n.reporter_id == current_user_id);
+        let can_toggle_vs = eff >= thresholds.view_private_bugnote;
 
         let mut actions = Vec::new();
 

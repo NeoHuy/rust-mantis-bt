@@ -335,7 +335,7 @@ pub async fn rest_get_project(
     .into_response()
 }
 
-fn serialize_issue_json(db: &Db, bug_id: i64, user_access: i32) -> Option<Value> {
+fn serialize_issue_json(db: &Db, bug_id: i64, user_id: i64, user_access: i32) -> Option<Value> {
     let full = db.get_bug_full(bug_id).ok().flatten()?;
     let b = &full.bug;
 
@@ -389,7 +389,7 @@ fn serialize_issue_json(db: &Db, bug_id: i64, user_access: i32) -> Option<Value>
         .unwrap_or("public");
 
     let notes: Vec<Value> = db
-        .list_bugnotes(b.id, user_access)
+        .list_bugnotes_for_user(b.id, b.project_id, user_id, user_access, false)
         .unwrap_or_default()
         .into_iter()
         .map(|n| {
@@ -495,7 +495,7 @@ pub async fn rest_list_issues(
         let eff = db
             .effective_access_level(&auth.user, b.project_id)
             .unwrap_or(0);
-        if let Some(val) = serialize_issue_json(&db, b.id, eff) {
+        if let Some(val) = serialize_issue_json(&db, b.id, auth.user.id, eff) {
             issues_json.push(val);
         }
     }
@@ -517,7 +517,7 @@ pub async fn rest_get_issue(State(db): State<Db>, auth: ApiAuth, Path(id): Path<
     let eff = db
         .effective_access_level(&auth.user, bug.project_id)
         .unwrap_or(0);
-    if !Db::can_view_bug(auth.user.id, eff, &bug) {
+    if !db.can_view_bug_for_user(&auth.user, eff, &bug) {
         return (
             StatusCode::FORBIDDEN,
             Json(json!({ "message": "Access denied to this issue" })),
@@ -525,7 +525,7 @@ pub async fn rest_get_issue(State(db): State<Db>, auth: ApiAuth, Path(id): Path<
             .into_response();
     }
 
-    match serialize_issue_json(&db, id, eff) {
+    match serialize_issue_json(&db, id, auth.user.id, eff) {
         Some(issue) => Json(json!({ "issues": [issue] })).into_response(),
         None => (
             StatusCode::NOT_FOUND,
@@ -574,10 +574,11 @@ pub async fn rest_create_issue(
     let eff = db
         .effective_access_level(&auth.user, project_id)
         .unwrap_or(0);
-    if eff < 25 {
+    let thresholds = db.get_workflow_thresholds(project_id, auth.user.id);
+    if eff < thresholds.report_bug {
         return (
             StatusCode::FORBIDDEN,
-            Json(json!({ "message": "Reporter access required to create issues" })),
+            Json(json!({ "message": "Insufficient access to create issues" })),
         )
             .into_response();
     }
@@ -645,8 +646,8 @@ pub async fn rest_create_issue(
                 }
             }
 
-            let issue_json =
-                serialize_issue_json(&db, bug_id, eff).unwrap_or(json!({ "id": bug_id }));
+            let issue_json = serialize_issue_json(&db, bug_id, auth.user.id, eff)
+                .unwrap_or(json!({ "id": bug_id }));
             (StatusCode::CREATED, Json(json!({ "issue": issue_json }))).into_response()
         }
         Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "message": e }))).into_response(),
@@ -688,15 +689,15 @@ pub async fn rest_update_issue(
     let eff = db
         .effective_access_level(&auth.user, bug.project_id)
         .unwrap_or(0);
-    if bug.view_state == 50 && eff < 55 && bug.reporter_id != auth.user.id {
+    if !db.can_view_bug_for_user(&auth.user, eff, &bug) {
         return (
             StatusCode::FORBIDDEN,
             Json(json!({ "message": "Access denied to private issue" })),
         )
             .into_response();
     }
-    let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
-    let transitions = db.get_workflow_transitions(bug.project_id, 0);
+    let thresholds = db.get_workflow_thresholds(bug.project_id, auth.user.id);
+    let transitions = db.get_workflow_transitions(bug.project_id, auth.user.id);
     let can_edit = eff >= thresholds.update_bug
         || (eff >= thresholds.report_bug && bug.reporter_id == auth.user.id);
     if !can_edit {
@@ -794,6 +795,12 @@ pub async fn rest_update_issue(
         ..Default::default()
     };
 
+    if let Some(new_st) = requested_status_change {
+        if let Err(e) = db.can_change_bug_status(id, auth.user.id, new_st) {
+            return (StatusCode::BAD_REQUEST, Json(json!({ "message": e }))).into_response();
+        }
+    }
+
     if let Err(e) = db.update_bug_fields(id, auth.user.id, update) {
         return (StatusCode::BAD_REQUEST, Json(json!({ "message": e }))).into_response();
     }
@@ -845,7 +852,8 @@ pub async fn rest_update_issue(
         }
     }
 
-    let issue_json = serialize_issue_json(&db, id, eff).unwrap_or(json!({ "id": id }));
+    let issue_json =
+        serialize_issue_json(&db, id, auth.user.id, eff).unwrap_or(json!({ "id": id }));
     Json(json!({ "issues": [issue_json] })).into_response()
 }
 
@@ -868,7 +876,7 @@ pub async fn rest_delete_issue(
     let eff = db
         .effective_access_level(&auth.user, bug.project_id)
         .unwrap_or(0);
-    let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
+    let thresholds = db.get_workflow_thresholds(bug.project_id, auth.user.id);
     if eff < thresholds.delete_bug {
         return (
             StatusCode::FORBIDDEN,
@@ -908,8 +916,8 @@ pub async fn rest_add_issue_note(
     let eff = db
         .effective_access_level(&auth.user, bug.project_id)
         .unwrap_or(0);
-    let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
-    if eff < thresholds.bugnote_add || !Db::can_view_bug(auth.user.id, eff, &bug) {
+    let thresholds = db.get_workflow_thresholds(bug.project_id, auth.user.id);
+    if eff < thresholds.bugnote_add || !db.can_view_bug_for_user(&auth.user, eff, &bug) {
         return (
             StatusCode::FORBIDDEN,
             Json(json!({ "message": "Insufficient access to add bugnotes" })),

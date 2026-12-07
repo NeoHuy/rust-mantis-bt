@@ -5526,3 +5526,51 @@ fn test_phase3_m3_my_view_config_commented_summary_and_billing_queries() {
     let notes_with_big = db.list_bugnotes(b_parent, 55).unwrap();
     assert!(notes_with_big.iter().any(|n| n.time_tracking == i32::MAX));
 }
+
+#[test]
+fn test_phase4_token_verification_and_copy_ceiling() {
+    let db = Db::open_in_memory().unwrap();
+    let u1 = db
+        .create_user(
+            "p4_u1",
+            "U1",
+            "p4_u1@example.com",
+            "Pass1234!",
+            25,
+            true,
+            false,
+        )
+        .unwrap();
+    let u2 = db
+        .create_user(
+            "p4_u2",
+            "U2",
+            "p4_u2@example.com",
+            "Pass1234!",
+            90,
+            true,
+            false,
+        )
+        .unwrap();
+
+    // Admin disabling user invalidates pending email_verify tokens
+    db.set_user_enabled(u1, false).unwrap();
+    let tok = db
+        .create_user_token(u1, "email_verify", "p4_u1@example.com", 3600)
+        .unwrap();
+    db.set_user_enabled(u1, false).unwrap();
+    assert!(db.verify_signup_email_token(&tok).unwrap().is_none());
+
+    // Duplicate email change does not consume token
+    let ctok = db
+        .create_user_token(u1, "email_change", "p4_u2@example.com", 3600)
+        .unwrap();
+    assert!(db.verify_email_change_token(&ctok).is_err());
+
+    // Copy project users enforces max_access_level ceiling
+    let p1 = db.create_project("DbCopy1", 10, 10, "", true).unwrap();
+    let p2 = db.create_project("DbCopy2", 10, 10, "", true).unwrap();
+    db.set_project_user(p1, u2, 90).unwrap();
+    assert!(db.copy_project_users_with_max_level(p1, p2, 70).is_err());
+    assert_eq!(db.copy_project_users_with_max_level(p1, p2, 90).unwrap(), 1);
+}

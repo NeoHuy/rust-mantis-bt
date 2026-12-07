@@ -451,3 +451,206 @@ async fn test_p4_m3_notification_routing_summary_spoof_resistance() {
     assert_eq!(emails.len(), 1);
     assert_eq!(emails[0].email, "spoof_dev@example.com");
 }
+
+#[tokio::test]
+async fn test_phase4_m3_smtp_dispatch_and_notification_fixes() {
+    use rust_mantis_bt::mailer::{MailDispatcher, SmtpConfig, SmtpMailer, SmtpTlsMode};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::TcpListener;
+
+    // 1. Mock TCP SMTP server exercising real SmtpMailer + MailDispatcher::dispatch_pending_queue
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let server_task = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let (reader, mut writer) = stream.into_split();
+        let mut lines = BufReader::new(reader).lines();
+        writer
+            .write_all(b"220 localhost ESMTP Mock\r\n")
+            .await
+            .unwrap();
+        let mut received_data = String::new();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let upper = line.to_ascii_uppercase();
+            if upper.starts_with("EHLO") || upper.starts_with("HELO") {
+                writer
+                    .write_all(b"250-localhost\r\n250 OK\r\n")
+                    .await
+                    .unwrap();
+            } else if upper.starts_with("MAIL FROM:") || upper.starts_with("RCPT TO:") {
+                writer.write_all(b"250 OK\r\n").await.unwrap();
+            } else if upper == "DATA" {
+                writer
+                    .write_all(b"354 End data with <CR><LF>.<CR><LF>\r\n")
+                    .await
+                    .unwrap();
+                while let Ok(Some(dline)) = lines.next_line().await {
+                    if dline == "." {
+                        break;
+                    }
+                    received_data.push_str(&dline);
+                    received_data.push('\n');
+                }
+                writer.write_all(b"250 Queued\r\n").await.unwrap();
+            } else if upper == "QUIT" {
+                writer.write_all(b"221 Bye\r\n").await.unwrap();
+                break;
+            } else {
+                writer.write_all(b"250 OK\r\n").await.unwrap();
+            }
+        }
+        received_data
+    });
+
+    let db = Db::open_in_memory().unwrap();
+    db.queue_direct_email("smtp_test@example.com", "SMTP Subject", "Hello via SMTP")
+        .unwrap();
+    assert_eq!(db.list_queued_emails().unwrap().len(), 1);
+
+    let cfg = SmtpConfig {
+        host: "127.0.0.1".to_string(),
+        port: addr.port(),
+        username: None,
+        password: None,
+        tls_mode: SmtpTlsMode::None,
+        from_email: "noreply@example.com".to_string(),
+        from_name: "Mantis".to_string(),
+    };
+    let dispatcher = MailDispatcher::Smtp(SmtpMailer::new(cfg));
+    dispatcher.dispatch_pending_queue(&db).await.unwrap();
+
+    let raw_data = server_task.await.unwrap();
+    assert!(raw_data.contains("SMTP Subject"));
+    assert!(raw_data.contains("Hello via SMTP"));
+    assert!(db.list_queued_emails().unwrap().is_empty());
+
+    // 2. Removed user from private project does not receive bugnote-author notifications
+    let priv_pid = db
+        .create_project("PrivProj", 10, 50, "Private", false)
+        .unwrap();
+    let rep_id = db
+        .create_user(
+            "priv_rep",
+            "Rep",
+            "priv_rep@example.com",
+            "Pass1234!",
+            ACCESS_REPORTER,
+            true,
+            false,
+        )
+        .unwrap();
+    let ex_member_id = db
+        .create_user(
+            "ex_mem",
+            "Ex",
+            "ex_mem@example.com",
+            "Pass1234!",
+            ACCESS_REPORTER,
+            true,
+            false,
+        )
+        .unwrap();
+    db.set_project_user(priv_pid, rep_id, ACCESS_REPORTER)
+        .unwrap();
+    db.set_project_user(priv_pid, ex_member_id, ACCESS_REPORTER)
+        .unwrap();
+
+    let bug_id = db
+        .create_bug(
+            priv_pid,
+            rep_id,
+            1,
+            "Public Issue In Priv Proj",
+            "desc",
+            "",
+            "",
+            30,
+            50,
+            70,
+            "",
+            "",
+            "",
+            "",
+            10,
+        )
+        .unwrap();
+    db.add_bugnote(bug_id, ex_member_id, "Comment before removal", 10)
+        .unwrap();
+    // Remove ex_member from private project
+    db.remove_project_user(priv_pid, ex_member_id).unwrap();
+
+    let mut matrix = EmailNotificationMatrix::default();
+    matrix.events.insert(
+        "resolved".to_string(),
+        EmailEventRule {
+            reporter: false,
+            handler: false,
+            monitor: false,
+            bugnotes: true,
+            threshold_min: 100,
+            threshold_max: 100,
+        },
+    );
+    db.set_email_notification_matrix(priv_pid, 0, &matrix)
+        .unwrap();
+    db.flush_email_queue().unwrap();
+    db.change_bug_status(bug_id, rep_id, 80, 20, None).unwrap();
+    assert!(db
+        .list_queued_emails()
+        .unwrap()
+        .iter()
+        .all(|e| e.email != "ex_mem@example.com"));
+
+    // 3. Mention emails respect email_on_bugnote = 0
+    let mention_target = db
+        .create_user(
+            "no_mention_mail",
+            "NoMail",
+            "nomention@example.com",
+            "Pass1234!",
+            55,
+            true,
+            false,
+        )
+        .unwrap();
+    let pref = rust_mantis_bt::models::UserPref {
+        user_id: mention_target,
+        project_id: 0,
+        email_on_bugnote: 0,
+        ..Default::default()
+    };
+    db.upsert_user_pref(&pref).unwrap();
+    db.flush_email_queue().unwrap();
+    db.notify_bug_mentions(
+        bug_id,
+        rep_id,
+        &["no_mention_mail".to_string()],
+        false,
+        "Hey @no_mention_mail",
+    )
+    .unwrap();
+    assert!(db.list_queued_emails().unwrap().is_empty());
+
+    // 4. Missing disk-backed project document returns None (HTTP 404) instead of empty 200
+    let missing_fid = db
+        .create_project_file(
+            priv_pid,
+            rep_id,
+            "Missing Doc",
+            "desc",
+            "doc.txt",
+            "text/plain",
+            &[],
+        )
+        .unwrap();
+    {
+        let conn = db.conn();
+        conn.execute(
+            "UPDATE mantis_project_file_table SET diskfile = 'nonexistent_diskfile_12345.txt' WHERE id = ?1",
+            rusqlite::params![missing_fid],
+        )
+        .unwrap();
+    }
+    assert!(db.get_project_file_content(missing_fid).unwrap().is_none());
+}

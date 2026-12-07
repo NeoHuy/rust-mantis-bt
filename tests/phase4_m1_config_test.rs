@@ -457,3 +457,217 @@ async fn test_p4_m1_workflow_transitions_and_blocking_dependency_enforcement() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn test_phase4_m1_review_fixes_runtime_enforcement() {
+    let db = Db::open_in_memory().unwrap();
+    let app = build_router(db.clone());
+
+    let pid = db
+        .create_project("RuntimeCheck", 10, 10, "Proj", true)
+        .unwrap();
+    let rep_id = db
+        .create_user(
+            "rt_rep",
+            "Reporter",
+            "rt_rep@example.com",
+            "Password123!",
+            ACCESS_REPORTER,
+            true,
+            false,
+        )
+        .unwrap();
+    let dev_id = db
+        .create_user(
+            "rt_dev",
+            "Developer",
+            "rt_dev@example.com",
+            "Password123!",
+            ACCESS_DEVELOPER,
+            true,
+            false,
+        )
+        .unwrap();
+    let dis_dev_id = db
+        .create_user(
+            "rt_dis_dev",
+            "Disabled Dev",
+            "rt_dis@example.com",
+            "Password123!",
+            ACCESS_DEVELOPER,
+            false,
+            false,
+        )
+        .unwrap();
+
+    let (_t1, rep_pat) = db.create_api_token(rep_id, "rep-pat").unwrap();
+    let (_t2, dev_pat) = db.create_api_token(dev_id, "dev-pat").unwrap();
+    let dev_user = db.get_user_by_id(dev_id).unwrap().unwrap();
+    let rep_user = db.get_user_by_id(rep_id).unwrap().unwrap();
+    let dev_cookie = format!("MANTIS_STRING_COOKIE={}", dev_user.cookie_string);
+
+    // 1. REST creation respects report_bug threshold
+    let th = WorkflowThresholds {
+        report_bug: ACCESS_DEVELOPER,
+        ..Default::default()
+    };
+    db.set_workflow_thresholds(pid, 0, &th).unwrap();
+
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/rest/issues")
+                .header("authorization", format!("Bearer {}", rep_pat))
+                .header("content-type", "application/json")
+                .body(Body::from(format!(
+                    r#"{{"summary":"Blocked by threshold","description":"desc","project":{{"id":{}}}}}"#,
+                    pid
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+
+    // 2. User-scoped workflow config blocks specific user (dev_id)
+    let mut user_th = th.clone();
+    user_th.update_bug_status = ACCESS_ADMINISTRATOR;
+    db.set_workflow_thresholds(pid, dev_id, &user_th).unwrap();
+
+    let bug_id = db
+        .create_bug(
+            pid,
+            dev_id,
+            1,
+            "Status Bug",
+            "desc",
+            "",
+            "",
+            30,
+            50,
+            70,
+            "",
+            "",
+            "",
+            "",
+            10,
+        )
+        .unwrap();
+
+    // Even resolve (80) must be blocked when update_bug_status = 90 for dev_id
+    assert!(
+        WorkflowTransitions::default().min_access_for_status(10, 80, &user_th)
+            >= ACCESS_ADMINISTRATOR
+    );
+    assert!(
+        WorkflowTransitions::default().min_access_for_status(10, 90, &user_th)
+            >= ACCESS_ADMINISTRATOR
+    );
+
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(format!("/api/rest/issues/{}", bug_id))
+                .header("authorization", format!("Bearer {}", dev_pat))
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"status":{"id":80}}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+
+    // Clear user-scoped threshold override
+    db.delete_config(
+        rust_mantis_bt::models::CONFIG_WORKFLOW_THRESHOLDS,
+        pid,
+        dev_id,
+    )
+    .unwrap();
+
+    // 3. Assign checks disabled handler, handle_bug eligibility, and transitions
+    assert!(db.assign_bug_checked(bug_id, dev_id, dis_dev_id).is_err());
+    assert!(db.assign_bug_checked(bug_id, dev_id, rep_id).is_err());
+
+    let mut no_assign_trans = WorkflowTransitions::default();
+    if let Some(targets) = no_assign_trans.transitions.get_mut(&10) {
+        targets.retain(|&s| s != 50);
+    }
+    db.set_workflow_transitions(pid, 0, &no_assign_trans)
+        .unwrap();
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/bug_assign/{}", bug_id))
+                .header("cookie", &dev_cookie)
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(format!("handler_id={}", dev_id)))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    assert_eq!(db.get_bug(bug_id).unwrap().unwrap().status, 10);
+
+    // 4. view_private_bug & view_private_bugnote thresholds enforced
+    let priv_bug = db
+        .create_bug(
+            pid, rep_id, 1, "Priv Bug", "desc", "", "", 30, 50, 70, "", "", "", "", 50,
+        )
+        .unwrap();
+    db.add_bugnote(priv_bug, rep_id, "Secret dev note", 50)
+        .unwrap();
+
+    let strict_priv = WorkflowThresholds {
+        view_private_bug: ACCESS_ADMINISTRATOR,
+        view_private_bugnote: ACCESS_ADMINISTRATOR,
+        ..Default::default()
+    };
+    db.set_workflow_thresholds(pid, 0, &strict_priv).unwrap();
+
+    assert!(!db.can_view_bug_for_user(
+        &dev_user,
+        ACCESS_DEVELOPER,
+        &db.get_bug(priv_bug).unwrap().unwrap()
+    ));
+    assert!(db.can_view_bug_for_user(
+        &rep_user,
+        ACCESS_REPORTER,
+        &db.get_bug(priv_bug).unwrap().unwrap()
+    ));
+    assert!(db
+        .list_bugnotes_for_user(priv_bug, pid, dev_id, ACCESS_DEVELOPER, false)
+        .unwrap()
+        .is_empty());
+
+    // 5. Dependency-blocked REST PATCH must not persist summary changes
+    let dep_trans = WorkflowTransitions {
+        allow_close_with_open_children: false,
+        ..Default::default()
+    };
+    db.set_workflow_transitions(pid, 0, &dep_trans).unwrap();
+    db.add_bug_relationship(bug_id, priv_bug, 4).unwrap(); // bug_id blocked by priv_bug
+
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(format!("/api/rest/issues/{}", bug_id))
+                .header("authorization", format!("Bearer {}", dev_pat))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"summary":"Partial Should Not Save","status":{"id":80}}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(db.get_bug(bug_id).unwrap().unwrap().summary, "Status Bug");
+}

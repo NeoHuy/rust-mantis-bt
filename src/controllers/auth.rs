@@ -431,25 +431,35 @@ pub async fn account_update(
     match update_res {
         Ok(_) => {
             let redirect_msg = if let Some(new_em) = pending_new_email {
-                if let Ok(raw_token) =
-                    db.create_user_token(ctx.user.id, "email_change", &new_em, 86400)
-                {
-                    let link = format!(
-                        "{}/verify_email?token={}",
-                        db.base_url().trim_end_matches('/'),
-                        crate::controllers::url_encode(&raw_token)
-                    );
-                    let body = format!(
-                        "Hello {},\n\nPlease confirm your new email address by visiting:\n{}\n",
-                        ctx.user.username, link
-                    );
-                    let _ = db.queue_direct_email(&new_em, "Confirm your new email address", &body);
+                match db.create_user_token(ctx.user.id, "email_change", &new_em, 86400) {
+                    Ok(raw_token) => {
+                        let link = format!(
+                            "{}/verify_email?token={}",
+                            db.base_url().trim_end_matches('/'),
+                            crate::controllers::url_encode(&raw_token)
+                        );
+                        let body = format!(
+                            "Hello {},\n\nPlease confirm your new email address by visiting:\n{}\n",
+                            ctx.user.username, link
+                        );
+                        if db
+                            .queue_direct_email(&new_em, "Confirm your new email address", &body)
+                            .is_ok()
+                        {
+                            "/account_page?msg=Account+updated.+Verification+email+sent+to+new+address".to_string()
+                        } else {
+                            "/account_page?err=Account+updated+but+failed+to+queue+verification+email".to_string()
+                        }
+                    }
+                    Err(_) => {
+                        "/account_page?err=Account+updated+but+failed+to+create+verification+token"
+                            .to_string()
+                    }
                 }
-                "/account_page?msg=Account+updated.+Verification+email+sent+to+new+address"
             } else {
-                "/account_page?msg=Account+updated+successfully"
+                "/account_page?msg=Account+updated+successfully".to_string()
             };
-            let mut res = Redirect::to(redirect_msg).into_response();
+            let mut res = Redirect::to(&redirect_msg).into_response();
             if new_password.is_some() {
                 if let Ok(Some(updated_user)) = db.get_user_by_id(ctx.user.id) {
                     let cookie_val = make_cookie_header(
@@ -664,24 +674,40 @@ pub async fn verify_email(State(db): State<Db>, Query(q): Query<TokenQuery>) -> 
             .into_response();
     }
 
-    if let Ok(Some(t)) = db.consume_user_token(token, "email_verify") {
-        let _ = db.set_user_enabled(t.user_id, true);
-        return views::auth::render_verify_email_page(
-            Some("Email verified! Your account is now active."),
-            None,
-        )
-        .into_response();
+    match db.verify_signup_email_token(token) {
+        Ok(Some(())) => {
+            return views::auth::render_verify_email_page(
+                Some("Email verified! Your account is now active."),
+                None,
+            )
+            .into_response();
+        }
+        Ok(None) => {}
+        Err(msg) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                views::auth::render_verify_email_page(None, Some(&msg)),
+            )
+                .into_response();
+        }
     }
 
-    if let Ok(Some(t)) = db.consume_user_token(token, "email_change") {
-        if !t.payload.trim().is_empty() {
-            let _ = db.update_user_email_direct(t.user_id, &t.payload);
+    match db.verify_email_change_token(token) {
+        Ok(Some(())) => {
+            return views::auth::render_verify_email_page(
+                Some("Your email address has been updated."),
+                None,
+            )
+            .into_response();
         }
-        return views::auth::render_verify_email_page(
-            Some("Your email address has been updated."),
-            None,
-        )
-        .into_response();
+        Ok(None) => {}
+        Err(msg) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                views::auth::render_verify_email_page(None, Some(&msg)),
+            )
+                .into_response();
+        }
     }
 
     (

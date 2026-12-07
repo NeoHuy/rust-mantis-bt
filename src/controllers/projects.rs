@@ -28,6 +28,24 @@ fn require_manager(ctx: &AuthContext) -> Option<Response> {
     }
 }
 
+fn require_project_manager(db: &Db, ctx: &AuthContext, project_id: i64) -> Option<Response> {
+    if let Some(res) = require_manager(ctx) {
+        return Some(res);
+    }
+    let eff = db
+        .effective_access_level(&ctx.user, project_id)
+        .unwrap_or(0);
+    let min_req = db
+        .get_workflow_thresholds(project_id, ctx.user.id)
+        .manage_project
+        .max(70);
+    if eff < min_req {
+        Some(views::render_access_denied_page(ctx))
+    } else {
+        None
+    }
+}
+
 #[derive(Deserialize)]
 pub struct CreateProjForm {
     pub name: String,
@@ -238,7 +256,7 @@ pub async fn manage_proj_edit_page(
     Path(id): Path<i64>,
     Query(q): Query<ProjEditFlashQuery>,
 ) -> Response {
-    if let Some(res) = require_manager(&ctx) {
+    if let Some(res) = require_project_manager(&db, &ctx, id) {
         return res;
     }
 
@@ -331,7 +349,7 @@ pub async fn manage_proj_update(
     Path(id): Path<i64>,
     Form(form): Form<UpdateProjForm>,
 ) -> Response {
-    if let Some(res) = require_manager(&ctx) {
+    if let Some(res) = require_project_manager(&db, &ctx, id) {
         return res;
     }
 
@@ -357,7 +375,7 @@ pub async fn manage_proj_delete(
     ctx: AuthContext,
     Path(id): Path<i64>,
 ) -> Response {
-    if let Some(res) = require_manager(&ctx) {
+    if let Some(res) = require_project_manager(&db, &ctx, id) {
         return res;
     }
 
@@ -373,7 +391,7 @@ pub async fn manage_proj_subproj_add(
     Path(id): Path<i64>,
     Form(form): Form<AddSubprojForm>,
 ) -> Response {
-    if let Some(res) = require_manager(&ctx) {
+    if let Some(res) = require_project_manager(&db, &ctx, id) {
         return res;
     }
 
@@ -389,7 +407,7 @@ pub async fn manage_proj_subproj_delete(
     ctx: AuthContext,
     Path((id, child_id)): Path<(i64, i64)>,
 ) -> Response {
-    if let Some(res) = require_manager(&ctx) {
+    if let Some(res) = require_project_manager(&db, &ctx, id) {
         return res;
     }
 
@@ -551,7 +569,7 @@ pub async fn manage_proj_user_add(
     Path(id): Path<i64>,
     Form(form): Form<AddUserProjForm>,
 ) -> Response {
-    if let Some(res) = require_manager(&ctx) {
+    if let Some(res) = require_project_manager(&db, &ctx, id) {
         return res;
     }
 
@@ -578,7 +596,7 @@ pub async fn manage_proj_user_remove(
     ctx: AuthContext,
     Path((id, user_id)): Path<(i64, i64)>,
 ) -> Response {
-    if let Some(res) = require_manager(&ctx) {
+    if let Some(res) = require_project_manager(&db, &ctx, id) {
         return res;
     }
 
@@ -598,14 +616,22 @@ fn handle_proj_copy<F>(db: &Db, ctx: &AuthContext, id: i64, form: CopyProjForm, 
 where
     F: FnOnce(&Db, i64, i64) -> rusqlite::Result<usize>,
 {
-    if let Some(res) = require_manager(ctx) {
+    if let Some(res) = require_project_manager(db, ctx, id) {
         return res;
     }
     let src_eff = db.effective_access_level(&ctx.user, id).unwrap_or(0);
     let other_eff = db
         .effective_access_level(&ctx.user, form.other_project_id)
         .unwrap_or(0);
-    if (ctx.user.access_level < 90 && (src_eff < 70 || other_eff < 70))
+    let src_min = db
+        .get_workflow_thresholds(id, ctx.user.id)
+        .manage_project
+        .max(70);
+    let other_min = db
+        .get_workflow_thresholds(form.other_project_id, ctx.user.id)
+        .manage_project
+        .max(70);
+    if (ctx.user.access_level < 90 && (src_eff < src_min || other_eff < other_min))
         || id == form.other_project_id
     {
         return views::render_access_denied_page(ctx);
@@ -650,7 +676,40 @@ pub async fn manage_proj_copy_users(
     Path(id): Path<i64>,
     Form(form): Form<CopyProjForm>,
 ) -> Response {
-    handle_proj_copy(&db, &ctx, id, form, Db::copy_project_users)
+    if let Some(res) = require_project_manager(&db, &ctx, id) {
+        return res;
+    }
+    let src_eff = db.effective_access_level(&ctx.user, id).unwrap_or(0);
+    let other_eff = db
+        .effective_access_level(&ctx.user, form.other_project_id)
+        .unwrap_or(0);
+    let src_min = db
+        .get_workflow_thresholds(id, ctx.user.id)
+        .manage_project
+        .max(70);
+    let other_min = db
+        .get_workflow_thresholds(form.other_project_id, ctx.user.id)
+        .manage_project
+        .max(70);
+    if (ctx.user.access_level < 90 && (src_eff < src_min || other_eff < other_min))
+        || id == form.other_project_id
+    {
+        return views::render_access_denied_page(&ctx);
+    }
+
+    let (src_pid, dst_pid) = match form.direction.as_deref() {
+        Some("to") => (id, form.other_project_id),
+        _ => (form.other_project_id, id),
+    };
+
+    match db.copy_project_users_with_max_level(src_pid, dst_pid, ctx.user.access_level) {
+        Ok(count) => Redirect::to(&format!(
+            "/manage_proj_edit_page/{}?flash=copied&n={}",
+            id, count
+        ))
+        .into_response(),
+        Err(e) => views::projects::render_proj_user_error(&ctx, id, &e).into_response(),
+    }
 }
 
 pub async fn manage_proj_copy_custom_fields(

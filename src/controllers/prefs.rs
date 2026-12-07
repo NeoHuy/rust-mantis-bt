@@ -22,7 +22,8 @@ pub async fn account_prefs_page(
     Query(q): Query<PrefsQuery>,
 ) -> Response {
     let project_id = q.project_id.unwrap_or(0).max(0);
-    let pref = db.get_effective_user_pref(ctx.user.id, project_id);
+    let mut pref = db.get_effective_user_pref(ctx.user.id, project_id);
+    pref.project_id = project_id;
     crate::views::prefs::render_account_prefs_page(&ctx, &pref, q.msg.as_deref(), q.err.as_deref())
         .into_response()
 }

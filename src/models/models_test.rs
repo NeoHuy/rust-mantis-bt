@@ -1352,3 +1352,24 @@ fn test_compute_extended_summary_and_trend_math() {
         MAX_TIME_TRACKING_MINUTES
     );
 }
+
+#[test]
+fn test_workflow_transitions_min_access_respects_update_bug_status() {
+    let th = WorkflowThresholds {
+        update_bug_status: ACCESS_ADMINISTRATOR,
+        ..Default::default()
+    };
+    let trans = WorkflowTransitions::default();
+    assert_eq!(
+        trans.min_access_for_status(10, 80, &th),
+        ACCESS_ADMINISTRATOR
+    );
+    assert_eq!(
+        trans.min_access_for_status(10, 90, &th),
+        ACCESS_ADMINISTRATOR
+    );
+    assert_eq!(
+        trans.min_access_for_status(80, 20, &th),
+        ACCESS_ADMINISTRATOR
+    );
+}

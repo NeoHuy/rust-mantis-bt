@@ -291,7 +291,7 @@ pub fn dispatch_tool_call(db: &Db, user: &User, name: &str, args: Value) -> Call
             };
 
             let eff = db.effective_access_level(user, bug.project_id).unwrap_or(0);
-            if !Db::can_view_bug(user.id, eff, &bug) {
+            if !db.can_view_bug_for_user(user, eff, &bug) {
                 return CallToolResult::error(format!("Access denied to issue #{}.", issue_id));
             }
 
@@ -300,7 +300,9 @@ pub fn dispatch_tool_call(db: &Db, user: &User, name: &str, args: Value) -> Call
                 _ => return CallToolResult::error("Failed to load full issue details"),
             };
 
-            let notes = db.list_bugnotes(issue_id, eff).unwrap_or_default();
+            let notes = db
+                .list_bugnotes_for_user(issue_id, bug.project_id, user.id, eff, false)
+                .unwrap_or_default();
             let notes_json: Vec<Value> = notes
                 .into_iter()
                 .map(|n| {
@@ -361,11 +363,20 @@ pub fn dispatch_tool_call(db: &Db, user: &User, name: &str, args: Value) -> Call
             };
 
             let eff = db.effective_access_level(user, project_id).unwrap_or(0);
-            if eff < 25 {
-                return CallToolResult::error(format!(
-                    "Permission Denied: Reporter (25) or higher access required to create issues on project {} (your level: {})",
-                    project_id, eff
-                ));
+            let thresholds = db.get_workflow_thresholds(project_id, user.id);
+            if eff < thresholds.report_bug {
+                let msg = if thresholds.report_bug == 25 {
+                    format!(
+                        "Permission Denied: Reporter (25) or higher access required to create issues on project {} (your level: {})",
+                        project_id, eff
+                    )
+                } else {
+                    format!(
+                        "Permission Denied: Access level {} or higher required to create issues on project {} (your level: {})",
+                        thresholds.report_bug, project_id, eff
+                    )
+                };
+                return CallToolResult::error(msg);
             }
 
             let categories = db.list_effective_categories(project_id).unwrap_or_default();
@@ -454,12 +465,12 @@ pub fn dispatch_tool_call(db: &Db, user: &User, name: &str, args: Value) -> Call
             };
 
             let eff = db.effective_access_level(user, bug.project_id).unwrap_or(0);
-            if !Db::can_view_bug(user.id, eff, &bug) {
+            if !db.can_view_bug_for_user(user, eff, &bug) {
                 return CallToolResult::error(format!("Access denied to issue #{}.", issue_id));
             }
 
-            let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
-            let transitions = db.get_workflow_transitions(bug.project_id, 0);
+            let thresholds = db.get_workflow_thresholds(bug.project_id, user.id);
+            let transitions = db.get_workflow_transitions(bug.project_id, user.id);
             let can_edit = eff >= thresholds.update_bug
                 || (eff >= thresholds.report_bug && bug.reporter_id == user.id);
             if !can_edit {
@@ -520,6 +531,12 @@ pub fn dispatch_tool_call(db: &Db, user: &User, name: &str, args: Value) -> Call
                 has_field_updates = true;
             }
 
+            if let Some(st) = status_opt {
+                if let Err(e) = db.can_change_bug_status(issue_id, user.id, st) {
+                    return CallToolResult::error(format!("Failed to update issue status: {}", e));
+                }
+            }
+
             if has_field_updates {
                 if let Err(e) = db.update_bug_fields(issue_id, user.id, update) {
                     return CallToolResult::error(format!("Failed to update issue fields: {}", e));
@@ -561,8 +578,8 @@ pub fn dispatch_tool_call(db: &Db, user: &User, name: &str, args: Value) -> Call
             };
 
             let eff = db.effective_access_level(user, bug.project_id).unwrap_or(0);
-            let thresholds = db.get_workflow_thresholds(bug.project_id, 0);
-            if eff < thresholds.bugnote_add || !Db::can_view_bug(user.id, eff, &bug) {
+            let thresholds = db.get_workflow_thresholds(bug.project_id, user.id);
+            if eff < thresholds.bugnote_add || !db.can_view_bug_for_user(user, eff, &bug) {
                 return CallToolResult::error(format!(
                     "Permission Denied: Insufficient access to add bugnotes to issue #{}",
                     issue_id

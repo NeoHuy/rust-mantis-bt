@@ -316,11 +316,10 @@ pub async fn manage_user_impersonate(
     if ctx.impersonator.is_some() {
         return (
             StatusCode::BAD_REQUEST,
-            views::render_error_page(
+            views::users::render_impersonation_error_page(
                 &ctx,
-                "Impersonation Error",
-                Some("Nested impersonation is not allowed."),
-                "<p>Stop current impersonation before impersonating another user.</p>",
+                "Nested impersonation is not allowed.",
+                "Stop current impersonation before impersonating another user.",
             ),
         )
             .into_response();
@@ -328,11 +327,10 @@ pub async fn manage_user_impersonate(
     if id == ctx.user.id {
         return (
             StatusCode::BAD_REQUEST,
-            views::render_error_page(
+            views::users::render_impersonation_error_page(
                 &ctx,
-                "Impersonation Error",
-                Some("Cannot impersonate yourself."),
-                "<p>You cannot impersonate your own account.</p>",
+                "Cannot impersonate yourself.",
+                "You cannot impersonate your own account.",
             ),
         )
             .into_response();
@@ -344,11 +342,10 @@ pub async fn manage_user_impersonate(
     if target.enabled == 0 {
         return (
             StatusCode::BAD_REQUEST,
-            views::render_error_page(
+            views::users::render_impersonation_error_page(
                 &ctx,
-                "Impersonation Error",
-                Some("Cannot impersonate a disabled account."),
-                "<p>The target account is disabled.</p>",
+                "Cannot impersonate a disabled account.",
+                "The target account is disabled.",
             ),
         )
             .into_response();
@@ -365,11 +362,10 @@ pub async fn manage_user_impersonate(
             Err(e) => {
                 return (
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    views::render_error_page(
+                    views::users::render_impersonation_error_page(
                         &ctx,
-                        "Impersonation Error",
-                        Some(&e.to_string()),
-                        "<p>Failed to create impersonation session.</p>",
+                        &e.to_string(),
+                        "Failed to create impersonation session.",
                     ),
                 )
                     .into_response();

@@ -297,8 +297,10 @@ impl WorkflowTransitions {
         };
         if to_status == 90 {
             base.max(thresholds.close_bug)
+                .max(thresholds.update_bug_status)
         } else if to_status == 80 {
             base.max(thresholds.resolve_bug)
+                .max(thresholds.update_bug_status)
         } else if from_status >= 80 && to_status < 80 {
             base.max(thresholds.reopen_bug)
                 .max(thresholds.update_bug_status)

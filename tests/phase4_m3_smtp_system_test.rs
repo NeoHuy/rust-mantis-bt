@@ -669,6 +669,42 @@ async fn test_phase4_m3_smtp_dispatch_and_notification_fixes() {
         .iter()
         .any(|e| e.email == "nomention@example.com" && e.subject.contains("Priority changed")));
 
+    // 3b-atomic. Simultaneous priority + status change via update_bug_and_status_atomic queues both notifications
+    pri_pref.email_on_closed = 1;
+    db.upsert_user_pref(&pri_pref).unwrap();
+    pri_matrix.events.insert(
+        "closed".to_string(),
+        EmailEventRule {
+            reporter: false,
+            handler: false,
+            monitor: false,
+            bugnotes: false,
+            threshold_min: 55,
+            threshold_max: 55,
+        },
+    );
+    db.set_email_notification_matrix(priv_pid, 0, &pri_matrix)
+        .unwrap();
+    db.flush_email_queue().unwrap();
+    db.update_bug_and_status_atomic(
+        bug_id,
+        rep_id,
+        rust_mantis_bt::models::BugUpdate {
+            priority: Some(60),
+            ..Default::default()
+        },
+        Some((90, 20)),
+        &[],
+    )
+    .unwrap();
+    let both_emails = db.list_queued_emails().unwrap();
+    assert!(both_emails
+        .iter()
+        .any(|e| e.email == "nomention@example.com" && e.subject.contains("Priority changed")));
+    assert!(both_emails.iter().any(|e| {
+        e.email == "nomention@example.com" && e.subject.contains("Status changed to closed")
+    }));
+
     // 3c. Private-note email respects per-recipient view_private_bugnote override
     let strict_dev_th = rust_mantis_bt::models::WorkflowThresholds {
         view_private_bugnote: ACCESS_ADMINISTRATOR,

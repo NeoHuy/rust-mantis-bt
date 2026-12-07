@@ -569,10 +569,22 @@ async fn test_phase4_m2_review_fixes_auth_copy_prefs() {
     )));
 
     // 5. Impersonation cross-admin binding & logout invalidation
+    let admin2_id = db
+        .create_user(
+            "m2_admin2",
+            "Admin2",
+            "m2_admin2@example.com",
+            "AdminPass123!",
+            ACCESS_ADMINISTRATOR,
+            true,
+            false,
+        )
+        .unwrap();
+    let admin2_cookie = db.get_user_by_id(admin2_id).unwrap().unwrap().cookie_string;
     let imp_tok = db
         .create_user_token(admin_id, "impersonation", &mgr_id.to_string(), 3600)
         .unwrap();
-    // Manager cannot use admin's impersonation token
+    // Second admin cannot replay first admin's impersonation token (MANTIS_IMPERSONATOR_COOKIE)
     let res = app
         .clone()
         .oneshot(
@@ -581,8 +593,8 @@ async fn test_phase4_m2_review_fixes_auth_copy_prefs() {
                 .header(
                     "cookie",
                     format!(
-                        "MANTIS_STRING_COOKIE={}; MANTIS_IMPERSONATE_COOKIE={}",
-                        mgr_cookie, imp_tok
+                        "MANTIS_STRING_COOKIE={}; MANTIS_IMPERSONATOR_COOKIE={}",
+                        admin2_cookie, imp_tok
                     ),
                 )
                 .body(Body::empty())
@@ -592,15 +604,66 @@ async fn test_phase4_m2_review_fixes_auth_copy_prefs() {
         .unwrap();
     let body = response_text(res).await;
     assert!(!body.contains("Stop Impersonating"));
+    assert!(body.contains("m2_admin2"));
 
-    // 6. Admin reauth stale POST rejection (> 300s)
-    db.set_config("admin_reauth_enabled", 0, 0, "true").unwrap();
+    // Original admin logging out invalidates impersonation session
     let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/logout")
+                .header(
+                    "cookie",
+                    format!(
+                        "MANTIS_STRING_COOKIE={}; MANTIS_IMPERSONATOR_COOKIE={}",
+                        admin_cookie, imp_tok
+                    ),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    // Replaying imp_tok with rotated cookie fails
+    let rotated_admin_cookie = db.get_user_by_id(admin_id).unwrap().unwrap().cookie_string;
+    assert_ne!(rotated_admin_cookie, admin_cookie);
+
+    // 6. Admin reauth expiration (> 300s) & stale POST rejection
+    db.set_config("admin_reauth_enabled", 0, 0, "true").unwrap();
+    let stale_ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+        - 400;
+    db.set_config("admin_reauth_at", 0, admin_id, &stale_ts.to_string())
+        .unwrap();
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/manage_overview_page")
+                .header(
+                    "cookie",
+                    format!("MANTIS_STRING_COOKIE={}", rotated_admin_cookie),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    let res = app
+        .clone()
         .oneshot(
             Request::builder()
                 .method("POST")
                 .uri("/manage_user_prune")
-                .header("cookie", format!("MANTIS_STRING_COOKIE={}", admin_cookie))
+                .header(
+                    "cookie",
+                    format!("MANTIS_STRING_COOKIE={}", rotated_admin_cookie),
+                )
                 .header("content-type", "application/x-www-form-urlencoded")
                 .body(Body::from("min_age_days=30"))
                 .unwrap(),
@@ -608,4 +671,43 @@ async fn test_phase4_m2_review_fixes_auth_copy_prefs() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::FORBIDDEN);
+
+    // 7. Successful signup email verification & replay rejection
+    let ok_pending = db
+        .create_user(
+            "ok_pending",
+            "OkPending",
+            "ok_pending@example.com",
+            "Pass1234!",
+            ACCESS_REPORTER,
+            false,
+            false,
+        )
+        .unwrap();
+    let ok_tok = db
+        .create_user_token(ok_pending, "email_verify", "ok_pending@example.com", 3600)
+        .unwrap();
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/verify_email?token={}", ok_tok))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(db.get_user_by_id(ok_pending).unwrap().unwrap().enabled, 1);
+    // Replay fails
+    let res = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/verify_email?token={}", ok_tok))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 }

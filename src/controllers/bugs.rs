@@ -1664,8 +1664,9 @@ pub async fn bug_report_page(
         Vec::new()
     };
 
-    let assignable_users: Vec<User> = if default_eff >= 55 {
-        db.list_assignable_users_for_project(default_proj_id, 55)
+    let report_thresholds = db.get_workflow_thresholds(default_proj_id, ctx.user.id);
+    let assignable_users: Vec<User> = if default_eff >= report_thresholds.assign_bug {
+        db.list_assignable_users_for_project_checked(default_proj_id)
             .unwrap_or_default()
     } else {
         Vec::new()
@@ -2108,7 +2109,7 @@ fn build_format_context(
                         db.effective_access_level(viewer, target_bug.project_id)
                             .unwrap_or(0)
                     });
-                if Db::can_view_bug(viewer.id, target_eff, target_bug) {
+                if db.can_view_bug_for_user(viewer, target_eff, target_bug) {
                     format_ctx.issue_refs.insert(
                         id,
                         views::formatting::IssueRefInfo {
@@ -2136,9 +2137,12 @@ fn build_format_context(
                             db.effective_access_level(viewer, target_bug.project_id)
                                 .unwrap_or(0)
                         });
-                    if Db::can_view_bug(viewer.id, target_eff, target_bug)
+                    let note_thresh = db
+                        .get_workflow_thresholds(target_bug.project_id, viewer.id)
+                        .view_private_bugnote;
+                    if db.can_view_bug_for_user(viewer, target_eff, target_bug)
                         && (target_note.view_state != crate::models::VIEW_STATE_PRIVATE
-                            || target_eff >= crate::models::ACCESS_DEVELOPER)
+                            || target_eff >= note_thresh)
                     {
                         format_ctx.note_refs.insert(nid, target_note.bug_id);
                     }
@@ -2296,7 +2300,7 @@ pub async fn view_bug_page(
                 && db.effective_access_level(&ctx.user, p.id).unwrap_or(0) >= 25
         });
     let assignable_users = if eff >= thresholds.assign_bug {
-        db.list_assignable_users_for_project(bug.project_id, thresholds.handle_bug)
+        db.list_assignable_users_for_project_checked(bug.project_id)
             .unwrap_or_default()
     } else {
         Vec::new()
@@ -2446,7 +2450,8 @@ pub async fn view_bug_page(
         &thresholds,
     );
 
-    let note_form_html = views::bugs::render_bugnote_add_form(bug.id, eff);
+    let note_form_html =
+        views::bugs::render_bugnote_add_form_with_thresholds(bug.id, eff, &thresholds);
 
     let monitors_html = if eff >= 55 {
         views::bugs::render_monitors_html(&monitors, bug.id)
@@ -4161,11 +4166,9 @@ pub async fn bugnote_set_view_state(
         return forbidden(&ctx, "Insufficient access to view issue.");
     }
 
-    if eff < 55 {
-        return forbidden(
-            &ctx,
-            "Developer access required to change bugnote visibility.",
-        );
+    let thresholds = db.get_workflow_thresholds(bug.project_id, ctx.user.id);
+    if eff < thresholds.view_private_bugnote {
+        return forbidden(&ctx, "Insufficient access to change bugnote visibility.");
     }
 
     let target_vs = match form_res.ok().and_then(|f| f.0.view_state) {
@@ -4216,6 +4219,7 @@ pub async fn bug_revision_view_page(
     }
 
     let filter_note_id = query.bugnote_id.filter(|&n| n > 0);
+    let thresholds = db.get_workflow_thresholds(bug.project_id, ctx.user.id);
 
     // If specific bugnote_id requested, check its visibility
     if let Some(nid) = filter_note_id {
@@ -4226,7 +4230,7 @@ pub async fn bug_revision_view_page(
         if note.bug_id != bug_id {
             return not_found(&ctx, "Bugnote does not belong to this issue.");
         }
-        if note.view_state == 50 && eff < 55 {
+        if note.view_state == 50 && eff < thresholds.view_private_bugnote {
             return forbidden(
                 &ctx,
                 "Insufficient access to view private bugnote revisions.",
@@ -4239,13 +4243,14 @@ pub async fn bug_revision_view_page(
         Err(_) => return forbidden(&ctx, "Unable to load revisions."),
     };
 
-    // Never expose revisions belonging to private bugnotes (view_state == 50) to users with eff < 55
+    // Never expose revisions belonging to private bugnotes (view_state == 50) to users below view_private_bugnote
     // Use allow-list: only keep bug revisions (bugnote_id == 0) or revisions of notes visible to this user
-    if eff < 55 {
-        let visible_notes = match db.list_bugnotes(bug_id, eff) {
-            Ok(notes) => notes,
-            Err(_) => return forbidden(&ctx, "Unable to verify bugnote permissions."),
-        };
+    if eff < thresholds.view_private_bugnote {
+        let visible_notes =
+            match db.list_bugnotes_for_user(bug_id, bug.project_id, ctx.user.id, eff, false) {
+                Ok(notes) => notes,
+                Err(_) => return forbidden(&ctx, "Unable to verify bugnote permissions."),
+            };
         let allowed_note_ids: HashSet<i64> = visible_notes.iter().map(|n| n.id).collect();
         revisions.retain(|r| r.bugnote_id == 0 || allowed_note_ids.contains(&r.bugnote_id));
     }
@@ -4814,7 +4819,7 @@ pub async fn bug_reminder_page(
                 return false;
             }
             let u_eff = db.effective_access_level(u, bug.project_id).unwrap_or(0);
-            Db::can_view_bug(u.id, u_eff, &bug)
+            db.can_view_bug_for_user(u, u_eff, &bug)
         })
         .collect();
 
@@ -4914,10 +4919,11 @@ pub async fn bug_reminder(
                 continue;
             }
             let u_eff = db.effective_access_level(&u, bug.project_id).unwrap_or(0);
-            if !Db::can_view_bug(u.id, u_eff, &bug) {
+            if !db.can_view_bug_for_user(&u, u_eff, &bug) {
                 continue;
             }
-            if view_state == 50 && u_eff < 55 {
+            let u_thresh = db.get_workflow_thresholds(bug.project_id, u.id);
+            if view_state == 50 && u_eff < u_thresh.view_private_bugnote {
                 continue;
             }
             valid_recipients.push(u);

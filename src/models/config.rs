@@ -346,7 +346,19 @@ impl Default for EmailNotificationMatrix {
     fn default() -> Self {
         let mut events = BTreeMap::new();
         for &(key, _) in EMAIL_NOTIFICATION_EVENTS {
-            events.insert(key.to_string(), EmailEventRule::default());
+            let rule = if key == "priority" {
+                EmailEventRule {
+                    reporter: false,
+                    handler: false,
+                    monitor: false,
+                    bugnotes: false,
+                    threshold_min: 100,
+                    threshold_max: 90,
+                }
+            } else {
+                EmailEventRule::default()
+            };
+            events.insert(key.to_string(), rule);
         }
         Self { events }
     }
@@ -354,6 +366,19 @@ impl Default for EmailNotificationMatrix {
 
 impl EmailNotificationMatrix {
     pub fn rule_for(&self, event: &str) -> EmailEventRule {
-        self.events.get(event).cloned().unwrap_or_default()
+        self.events.get(event).cloned().unwrap_or_else(|| {
+            if event == "priority" {
+                EmailEventRule {
+                    reporter: false,
+                    handler: false,
+                    monitor: false,
+                    bugnotes: false,
+                    threshold_min: 100,
+                    threshold_max: 90,
+                }
+            } else {
+                EmailEventRule::default()
+            }
+        })
     }
 }

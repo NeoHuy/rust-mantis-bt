@@ -3539,15 +3539,24 @@ pub fn render_bug_action_toolbar_with_workflow(
 }
 
 pub fn render_bugnote_add_form(bug_id: i64, eff: i32) -> String {
-    if eff < 25 {
+    let default_thresholds = crate::models::WorkflowThresholds::default();
+    render_bugnote_add_form_with_thresholds(bug_id, eff, &default_thresholds)
+}
+
+pub fn render_bugnote_add_form_with_thresholds(
+    bug_id: i64,
+    eff: i32,
+    thresholds: &crate::models::WorkflowThresholds,
+) -> String {
+    if eff < thresholds.bugnote_add {
         return String::new();
     }
-    let priv_opt = if eff >= 55 {
+    let priv_opt = if eff >= thresholds.view_private_bugnote {
         r#"<option value="50">private</option>"#
     } else {
         ""
     };
-    let time_row = if eff >= 55 {
+    let time_row = if eff >= thresholds.view_private_bugnote {
         r#"<tr>
                 <th class="category">Time Tracking (HH:MM or mins)</th>
                 <td class="input-col"><input type="text" name="time_tracking" placeholder="00:00 or minutes" class="input-w-160"></td>

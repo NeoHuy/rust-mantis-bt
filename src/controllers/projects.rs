@@ -422,7 +422,7 @@ pub async fn manage_proj_cat_add(
     ctx: AuthContext,
     Form(form): Form<AddCatForm>,
 ) -> Response {
-    if let Some(res) = require_manager(&ctx) {
+    if let Some(res) = require_project_manager(&db, &ctx, form.project_id) {
         return res;
     }
 
@@ -447,6 +447,13 @@ pub async fn manage_proj_cat_update(
     if let Some(res) = require_manager(&ctx) {
         return res;
     }
+    let cat = match db.get_category_by_id(cat_id) {
+        Ok(Some(c)) => c,
+        _ => return views::render_not_found_page(&ctx, "Category not found"),
+    };
+    if let Some(res) = require_project_manager(&db, &ctx, cat.project_id) {
+        return res;
+    }
 
     let pid = form.project_id.unwrap_or(0);
     let target_url = if pid > 0 {
@@ -468,6 +475,13 @@ pub async fn manage_proj_cat_delete(
     Form(form): Form<DeleteCatForm>,
 ) -> Response {
     if let Some(res) = require_manager(&ctx) {
+        return res;
+    }
+    let cat = match db.get_category_by_id(cat_id) {
+        Ok(Some(c)) => c,
+        _ => return views::render_not_found_page(&ctx, "Category not found"),
+    };
+    if let Some(res) = require_project_manager(&db, &ctx, cat.project_id) {
         return res;
     }
 
@@ -506,7 +520,7 @@ pub async fn manage_proj_ver_add(
     Path(id): Path<i64>,
     Form(form): Form<AddVerForm>,
 ) -> Response {
-    if let Some(res) = require_manager(&ctx) {
+    if let Some(res) = require_project_manager(&db, &ctx, id) {
         return res;
     }
 
@@ -528,6 +542,13 @@ pub async fn manage_proj_ver_update(
     Form(form): Form<UpdateVerForm>,
 ) -> Response {
     if let Some(res) = require_manager(&ctx) {
+        return res;
+    }
+    let ver = match db.get_version_by_id(ver_id) {
+        Ok(Some(v)) => v,
+        _ => return views::render_not_found_page(&ctx, "Version not found"),
+    };
+    if let Some(res) = require_project_manager(&db, &ctx, ver.project_id) {
         return res;
     }
 
@@ -552,6 +573,13 @@ pub async fn manage_proj_ver_delete(
     Form(form): Form<DeleteVerForm>,
 ) -> Response {
     if let Some(res) = require_manager(&ctx) {
+        return res;
+    }
+    let ver = match db.get_version_by_id(ver_id) {
+        Ok(Some(v)) => v,
+        _ => return views::render_not_found_page(&ctx, "Version not found"),
+    };
+    if let Some(res) = require_project_manager(&db, &ctx, ver.project_id) {
         return res;
     }
 

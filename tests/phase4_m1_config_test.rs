@@ -655,6 +655,7 @@ async fn test_phase4_m1_review_fixes_runtime_enforcement() {
     db.add_bug_relationship(bug_id, priv_bug, 4).unwrap(); // bug_id blocked by priv_bug
 
     let res = app
+        .clone()
         .oneshot(
             Request::builder()
                 .method("PATCH")
@@ -670,4 +671,111 @@ async fn test_phase4_m1_review_fixes_runtime_enforcement() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
     assert_eq!(db.get_bug(bug_id).unwrap().unwrap().summary, "Status Bug");
+
+    // 6. update_bug_fields rejects disabled or ineligible handler_id
+    assert!(db
+        .update_bug_fields(
+            bug_id,
+            dev_id,
+            rust_mantis_bt::models::BugUpdate {
+                handler_id: Some(dis_dev_id),
+                ..Default::default()
+            }
+        )
+        .is_err());
+    assert!(db
+        .update_bug_fields(
+            bug_id,
+            dev_id,
+            rust_mantis_bt::models::BugUpdate {
+                handler_id: Some(rep_id),
+                ..Default::default()
+            }
+        )
+        .is_err());
+
+    // 7. bugnote_set_view_state & bug_revision_view_page enforce view_private_bugnote
+    let priv_note_id = db
+        .add_bugnote(bug_id, rep_id, "Private revision note", 50)
+        .unwrap();
+    db.update_bugnote(priv_note_id, rep_id, "Edited private revision note")
+        .unwrap();
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/bug_revision_view_page/{}?bugnote_id={}",
+                    bug_id, priv_note_id
+                ))
+                .header("cookie", &dev_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/bugnote_set_view_state/{}", priv_note_id))
+                .header("cookie", &dev_cookie)
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from("view_state=10"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+
+    // 8. Category/Version mutations enforce manage_project threshold
+    let mgr_id = db
+        .create_user(
+            "rt_mgr",
+            "Manager",
+            "rt_mgr@example.com",
+            "Password123!",
+            70,
+            true,
+            false,
+        )
+        .unwrap();
+    let mgr_cookie = format!(
+        "MANTIS_STRING_COOKIE={}",
+        db.get_user_by_id(mgr_id).unwrap().unwrap().cookie_string
+    );
+    let strict_proj_th = WorkflowThresholds {
+        manage_project: ACCESS_ADMINISTRATOR,
+        ..Default::default()
+    };
+    db.set_workflow_thresholds(pid, 0, &strict_proj_th).unwrap();
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/manage_proj_cat_add")
+                .header("cookie", &mgr_cookie)
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(format!("project_id={}&name=BlockedCat", pid)))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/manage_proj_ver_add/{}", pid))
+                .header("cookie", &mgr_cookie)
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from("version=vBlocked"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
 }

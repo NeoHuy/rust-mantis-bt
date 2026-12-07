@@ -795,23 +795,29 @@ pub async fn rest_update_issue(
         ..Default::default()
     };
 
-    if let Some(new_st) = requested_status_change {
-        if let Err(e) = db.can_change_bug_status(id, auth.user.id, new_st) {
-            return (StatusCode::BAD_REQUEST, Json(json!({ "message": e }))).into_response();
-        }
-    }
-
-    if let Err(e) = db.update_bug_fields(id, auth.user.id, update) {
-        return (StatusCode::BAD_REQUEST, Json(json!({ "message": e }))).into_response();
-    }
-
-    // Mention notifications for newly added mentions
     let updated_mentions = crate::models::collect_mentions(&[
         new_desc.as_deref().unwrap_or(""),
         new_steps.as_deref().unwrap_or(""),
         new_add.as_deref().unwrap_or(""),
     ]);
     let newly_added = crate::models::diff_new_mentions(&old_mentions, &updated_mentions);
+
+    let status_change = requested_status_change.map(|new_st| {
+        let res_code = payload
+            .resolution
+            .and_then(|r| r.id)
+            .map(|v| v as i32)
+            .unwrap_or(bug.resolution);
+        (new_st, res_code)
+    });
+
+    if let Err(e) =
+        db.update_bug_and_status_atomic(id, auth.user.id, update, status_change, &newly_added)
+    {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "message": e }))).into_response();
+    }
+
+    // Mention notifications for newly added mentions (only after atomic commit)
     if !newly_added.is_empty() {
         let base_context = crate::models::combine_context(
             &effective_summary,
@@ -829,26 +835,15 @@ pub async fn rest_update_issue(
         } else {
             base_context
         };
-        if let Err(e) = db.notify_bug_mentions(id, auth.user.id, &newly_added, false, &context) {
-            eprintln!("[rest] failed to notify mentions on issue update: {}", e);
-        }
-    }
-
-    if let Some(new_st) = requested_status_change {
-        let res_code = payload
-            .resolution
-            .and_then(|r| r.id)
-            .map(|v| v as i32)
-            .unwrap_or(bug.resolution);
-        if let Err(e) = db.change_bug_status_with_exclude(
+        if let Err(e) = db.notify_bug_mentions_with_event(
             id,
             auth.user.id,
-            new_st,
-            res_code,
-            None,
             &newly_added,
+            false,
+            requested_status_change.is_some(),
+            &context,
         ) {
-            return (StatusCode::BAD_REQUEST, Json(json!({ "message": e }))).into_response();
+            eprintln!("[rest] failed to notify mentions on issue update: {}", e);
         }
     }
 

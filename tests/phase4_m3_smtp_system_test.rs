@@ -602,7 +602,7 @@ async fn test_phase4_m3_smtp_dispatch_and_notification_fixes() {
         .iter()
         .all(|e| e.email != "ex_mem@example.com"));
 
-    // 3. Mention emails respect email_on_bugnote = 0
+    // 3. Mention emails respect email_on_bugnote = 0 (user HAS project access)
     let mention_target = db
         .create_user(
             "no_mention_mail",
@@ -614,23 +614,90 @@ async fn test_phase4_m3_smtp_dispatch_and_notification_fixes() {
             false,
         )
         .unwrap();
+    db.set_project_user(priv_pid, mention_target, 55).unwrap();
     let pref = rust_mantis_bt::models::UserPref {
         user_id: mention_target,
         project_id: 0,
         email_on_bugnote: 0,
+        email_on_status: 1,
         ..Default::default()
     };
     db.upsert_user_pref(&pref).unwrap();
     db.flush_email_queue().unwrap();
-    db.notify_bug_mentions(
+    // Even on a resolved issue (status=80) with "[Status changed" in text, bugnote mention uses email_on_bugnote
+    db.notify_bug_mentions_with_event(
         bug_id,
         rep_id,
         &["no_mention_mail".to_string()],
         false,
-        "Hey @no_mention_mail",
+        false,
+        "[Status changed to closed] Hey @no_mention_mail",
     )
     .unwrap();
     assert!(db.list_queued_emails().unwrap().is_empty());
+
+    // 3b. Priority change emits priority notification & respects email_on_priority
+    let mut pri_pref = pref.clone();
+    pri_pref.email_on_priority = 1;
+    db.upsert_user_pref(&pri_pref).unwrap();
+    let mut pri_matrix = EmailNotificationMatrix::default();
+    pri_matrix.events.insert(
+        "priority".to_string(),
+        EmailEventRule {
+            reporter: false,
+            handler: false,
+            monitor: false,
+            bugnotes: false,
+            threshold_min: 55,
+            threshold_max: 55,
+        },
+    );
+    db.set_email_notification_matrix(priv_pid, 0, &pri_matrix)
+        .unwrap();
+    db.flush_email_queue().unwrap();
+    db.update_bug_fields(
+        bug_id,
+        rep_id,
+        rust_mantis_bt::models::BugUpdate {
+            priority: Some(50),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let pri_emails = db.list_queued_emails().unwrap();
+    assert!(pri_emails
+        .iter()
+        .any(|e| e.email == "nomention@example.com" && e.subject.contains("Priority changed")));
+
+    // 3c. Private-note email respects per-recipient view_private_bugnote override
+    let strict_dev_th = rust_mantis_bt::models::WorkflowThresholds {
+        view_private_bugnote: ACCESS_ADMINISTRATOR,
+        ..Default::default()
+    };
+    db.set_workflow_thresholds(priv_pid, mention_target, &strict_dev_th)
+        .unwrap();
+    let mut note_matrix = EmailNotificationMatrix::default();
+    note_matrix.events.insert(
+        "bugnote".to_string(),
+        EmailEventRule {
+            reporter: false,
+            handler: false,
+            monitor: false,
+            bugnotes: false,
+            threshold_min: 55,
+            threshold_max: 55,
+        },
+    );
+    db.set_email_notification_matrix(priv_pid, 0, &note_matrix)
+        .unwrap();
+    db.flush_email_queue().unwrap();
+    db.add_bugnote(bug_id, rep_id, "Private note for admins only", 50)
+        .unwrap();
+    assert!(db
+        .list_queued_emails()
+        .unwrap()
+        .iter()
+        .all(|e| e.email != "nomention@example.com"));
 
     // 4. Missing disk-backed project document returns None (HTTP 404) instead of empty 200
     let missing_fid = db

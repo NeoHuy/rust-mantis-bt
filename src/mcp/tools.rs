@@ -531,26 +531,20 @@ pub fn dispatch_tool_call(db: &Db, user: &User, name: &str, args: Value) -> Call
                 has_field_updates = true;
             }
 
-            if let Some(st) = status_opt {
-                if let Err(e) = db.can_change_bug_status(issue_id, user.id, st) {
-                    return CallToolResult::error(format!("Failed to update issue status: {}", e));
-                }
-            }
-
-            if has_field_updates {
-                if let Err(e) = db.update_bug_fields(issue_id, user.id, update) {
-                    return CallToolResult::error(format!("Failed to update issue fields: {}", e));
-                }
-            }
-
-            if let Some(st) = status_opt {
+            let status_change = status_opt.map(|st| {
                 let res = args
                     .get("resolution")
                     .and_then(|v| v.as_i64())
                     .map(|r| r as i32)
                     .unwrap_or(bug.resolution);
-                if let Err(e) = db.change_bug_status(issue_id, user.id, st, res, None) {
-                    return CallToolResult::error(format!("Failed to update issue status: {}", e));
+                (st, res)
+            });
+
+            if has_field_updates || status_change.is_some() {
+                if let Err(e) =
+                    db.update_bug_and_status_atomic(issue_id, user.id, update, status_change, &[])
+                {
+                    return CallToolResult::error(format!("Failed to update issue: {}", e));
                 }
             }
 

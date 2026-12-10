@@ -2,7 +2,7 @@ use crate::auth::AuthContext;
 use crate::controllers::parse_bool;
 use crate::db::Db;
 use crate::views;
-use axum::extract::{Form, Path, State};
+use axum::extract::{Form, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
@@ -141,6 +141,19 @@ pub fn router() -> Router<Db> {
             "/manage_proj_user_remove/:id/:user_id",
             post(manage_proj_user_remove),
         )
+        .route(
+            "/manage_proj_copy_categories/:id",
+            post(manage_proj_copy_categories),
+        )
+        .route(
+            "/manage_proj_copy_versions/:id",
+            post(manage_proj_copy_versions),
+        )
+        .route("/manage_proj_copy_users/:id", post(manage_proj_copy_users))
+        .route(
+            "/manage_proj_copy_custom_fields/:id",
+            post(manage_proj_copy_custom_fields),
+        )
 }
 
 pub async fn manage_proj_page(State(db): State<Db>, ctx: AuthContext) -> Response {
@@ -213,10 +226,17 @@ pub async fn manage_proj_create(
     }
 }
 
+#[derive(Deserialize, Default)]
+pub struct ProjEditFlashQuery {
+    pub flash: Option<String>,
+    pub n: Option<usize>,
+}
+
 pub async fn manage_proj_edit_page(
     State(db): State<Db>,
     ctx: AuthContext,
     Path(id): Path<i64>,
+    Query(q): Query<ProjEditFlashQuery>,
 ) -> Response {
     if let Some(res) = require_manager(&ctx) {
         return res;
@@ -271,7 +291,21 @@ pub async fn manage_proj_edit_page(
     let proj_users = db.list_project_users(id).unwrap_or_default();
     let all_users = db.list_users(None, true).unwrap_or_default();
 
-    views::projects::render_proj_edit_page(
+    let all_projs_for_copy = db.list_all_projects().unwrap_or_default();
+    let other_projs: Vec<_> = all_projs_for_copy
+        .into_iter()
+        .filter(|p| {
+            p.id != id
+                && (ctx.user.access_level >= 90
+                    || db.effective_access_level(&ctx.user, p.id).unwrap_or(0) >= 70)
+        })
+        .collect();
+
+    let flash_owned = match q.flash.as_deref() {
+        Some("copied") => Some(format!("Copied {} item(s) successfully.", q.n.unwrap_or(0))),
+        _ => None,
+    };
+    let mut html = views::projects::render_proj_edit_page_with_flash(
         &ctx,
         &project,
         &subprojects,
@@ -280,8 +314,15 @@ pub async fn manage_proj_edit_page(
         &versions,
         &proj_users,
         &all_users,
-    )
-    .into_response()
+        flash_owned.as_deref(),
+    );
+    let copy_section = views::projects::render_proj_copy_section(id, &other_projs);
+    if !copy_section.is_empty() {
+        if let Some(pos) = html.0.rfind("<!-- /.page-container -->") {
+            html.0.insert_str(pos, &copy_section);
+        }
+    }
+    html.into_response()
 }
 
 pub async fn manage_proj_update(
@@ -545,6 +586,80 @@ pub async fn manage_proj_user_remove(
         Ok(_) => Redirect::to(&format!("/manage_proj_edit_page/{}", id)).into_response(),
         Err(e) => views::projects::render_proj_user_error(&ctx, id, &e).into_response(),
     }
+}
+
+#[derive(Deserialize)]
+pub struct CopyProjForm {
+    pub other_project_id: i64,
+    pub direction: Option<String>,
+}
+
+fn handle_proj_copy<F>(db: &Db, ctx: &AuthContext, id: i64, form: CopyProjForm, op: F) -> Response
+where
+    F: FnOnce(&Db, i64, i64) -> rusqlite::Result<usize>,
+{
+    if let Some(res) = require_manager(ctx) {
+        return res;
+    }
+    let src_eff = db.effective_access_level(&ctx.user, id).unwrap_or(0);
+    let other_eff = db
+        .effective_access_level(&ctx.user, form.other_project_id)
+        .unwrap_or(0);
+    if (ctx.user.access_level < 90 && (src_eff < 70 || other_eff < 70))
+        || id == form.other_project_id
+    {
+        return views::render_access_denied_page(ctx);
+    }
+
+    let (src_pid, dst_pid) = match form.direction.as_deref() {
+        Some("to") => (id, form.other_project_id),
+        _ => (form.other_project_id, id),
+    };
+
+    match op(db, src_pid, dst_pid) {
+        Ok(count) => Redirect::to(&format!(
+            "/manage_proj_edit_page/{}?flash=copied&n={}",
+            id, count
+        ))
+        .into_response(),
+        Err(e) => views::projects::render_proj_user_error(ctx, id, &e.to_string()).into_response(),
+    }
+}
+
+pub async fn manage_proj_copy_categories(
+    State(db): State<Db>,
+    ctx: AuthContext,
+    Path(id): Path<i64>,
+    Form(form): Form<CopyProjForm>,
+) -> Response {
+    handle_proj_copy(&db, &ctx, id, form, Db::copy_project_categories)
+}
+
+pub async fn manage_proj_copy_versions(
+    State(db): State<Db>,
+    ctx: AuthContext,
+    Path(id): Path<i64>,
+    Form(form): Form<CopyProjForm>,
+) -> Response {
+    handle_proj_copy(&db, &ctx, id, form, Db::copy_project_versions)
+}
+
+pub async fn manage_proj_copy_users(
+    State(db): State<Db>,
+    ctx: AuthContext,
+    Path(id): Path<i64>,
+    Form(form): Form<CopyProjForm>,
+) -> Response {
+    handle_proj_copy(&db, &ctx, id, form, Db::copy_project_users)
+}
+
+pub async fn manage_proj_copy_custom_fields(
+    State(db): State<Db>,
+    ctx: AuthContext,
+    Path(id): Path<i64>,
+    Form(form): Form<CopyProjForm>,
+) -> Response {
+    handle_proj_copy(&db, &ctx, id, form, Db::copy_project_custom_fields)
 }
 
 #[cfg(test)]

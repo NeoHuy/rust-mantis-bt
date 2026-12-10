@@ -3045,23 +3045,42 @@ pub fn render_status_change_form(
     versions: &[ProjectVersion],
     categories: &[Category],
 ) -> String {
+    render_status_change_form_with_workflow(
+        bug,
+        effective_access,
+        custom_fields,
+        cf_values,
+        versions,
+        categories,
+        &crate::models::WorkflowThresholds::default(),
+        &crate::models::WorkflowTransitions::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_status_change_form_with_workflow(
+    bug: &Bug,
+    effective_access: i32,
+    custom_fields: &[CustomField],
+    cf_values: &[CustomFieldValue],
+    versions: &[ProjectVersion],
+    categories: &[Category],
+    thresholds: &crate::models::WorkflowThresholds,
+    transitions: &crate::models::WorkflowTransitions,
+) -> String {
     let mut status_opts = String::new();
-    for (code, name) in [
-        (10, "new"),
-        (20, "feedback"),
-        (30, "acknowledged"),
-        (40, "confirmed"),
-        (50, "assigned"),
-        (80, "resolved"),
-        (90, "closed"),
-    ] {
-        if code == 80 && effective_access < 55 {
-            continue;
+    for &(code, name) in crate::models::ALL_STATUSES {
+        let is_current = bug.status == code;
+        if !is_current {
+            if !transitions.is_transition_allowed(bug.status, code) {
+                continue;
+            }
+            let min_acc = transitions.min_access_for_status(bug.status, code, thresholds);
+            if effective_access < min_acc {
+                continue;
+            }
         }
-        if code == 90 && effective_access < 70 {
-            continue;
-        }
-        let sel = if bug.status == code { "selected" } else { "" };
+        let sel = if is_current { "selected" } else { "" };
         status_opts.push_str(&format!(
             r#"<option value="{}" {}>{}</option>"#,
             code, sel, name
@@ -3348,8 +3367,44 @@ pub fn render_bug_action_toolbar(
     versions: &[ProjectVersion],
     cats: &[Category],
 ) -> String {
+    render_bug_action_toolbar_with_workflow(
+        bug,
+        eff,
+        current_user_id,
+        handler_name,
+        users,
+        is_monitoring,
+        can_clone,
+        can_move,
+        custom_fields,
+        cf_values,
+        versions,
+        cats,
+        &crate::models::WorkflowThresholds::default(),
+        &crate::models::WorkflowTransitions::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_bug_action_toolbar_with_workflow(
+    bug: &Bug,
+    eff: i32,
+    current_user_id: i64,
+    handler_name: &str,
+    users: &[User],
+    is_monitoring: bool,
+    can_clone: bool,
+    can_move: bool,
+    custom_fields: &[CustomField],
+    cf_values: &[CustomFieldValue],
+    versions: &[ProjectVersion],
+    cats: &[Category],
+    thresholds: &crate::models::WorkflowThresholds,
+    transitions: &crate::models::WorkflowTransitions,
+) -> String {
     let mut actions_html = String::new();
-    let can_edit = eff >= 40 || (eff >= 25 && bug.reporter_id == current_user_id);
+    let can_edit = eff >= thresholds.update_bug
+        || (eff >= thresholds.report_bug && bug.reporter_id == current_user_id);
     if can_edit {
         actions_html.push_str(&format!(
             r#"<a class="btn btn-primary btn-white btn-round btn-sm" href="/update_bug_page/{}"><i class="fa fa-pencil" aria-hidden="true"></i> Edit</a>"#,
@@ -3357,7 +3412,7 @@ pub fn render_bug_action_toolbar(
         ));
     }
 
-    if eff >= 55 {
+    if eff >= thresholds.assign_bug {
         let mut user_opts = String::from(r#"<option value="0">(Unassigned)</option>"#);
         let mut found_handler = bug.handler_id <= 0;
         for u in users {
@@ -3390,9 +3445,17 @@ pub fn render_bug_action_toolbar(
         ));
     }
 
-    if eff >= 40 {
-        let status_form =
-            render_status_change_form(bug, eff, custom_fields, cf_values, versions, cats);
+    if eff >= thresholds.update_bug_status {
+        let status_form = render_status_change_form_with_workflow(
+            bug,
+            eff,
+            custom_fields,
+            cf_values,
+            versions,
+            cats,
+            thresholds,
+            transitions,
+        );
         actions_html.push_str(&status_form);
     }
 
@@ -3403,7 +3466,7 @@ pub fn render_bug_action_toolbar(
             </form>"#,
             bug.id
         ));
-    } else {
+    } else if eff >= thresholds.monitor_bug {
         actions_html.push_str(&format!(
             r#"<form method="POST" action="/bug_monitor_add/{}" class="inline-form">
                 <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-eye" aria-hidden="true"></i> Monitor</button>
@@ -3412,7 +3475,7 @@ pub fn render_bug_action_toolbar(
         ));
     }
 
-    if eff >= 70 {
+    if eff >= thresholds.set_bug_sticky {
         let (stick_label, stick_cls) = if bug.sticky == 1 {
             ("Unstick", "btn btn-warning btn-white btn-round btn-sm")
         } else {
@@ -3440,7 +3503,9 @@ pub fn render_bug_action_toolbar(
         ));
     }
 
-    if eff >= 70 && bug.status < 90 {
+    let can_close = eff >= transitions.min_access_for_status(bug.status, 90, thresholds)
+        && transitions.is_transition_allowed(bug.status, 90);
+    if can_close && bug.status < 90 {
         let close_res = if bug.resolution > 10 {
             bug.resolution
         } else {
@@ -3461,7 +3526,7 @@ pub fn render_bug_action_toolbar(
         bug.id
     ));
 
-    if eff >= 70 {
+    if eff >= thresholds.delete_bug {
         actions_html.push_str(&format!(
             r#"<form method="POST" action="/bug_delete/{}" class="inline-form" data-confirm="Delete this issue? This action cannot be undone.">
                 <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> Delete Issue</button>
@@ -5332,6 +5397,55 @@ table.meta-table th.lbl {{ background: #edf3f4; font-weight: bold; width: 16%; }
         count = entries.len(),
         blocks = blocks,
     )
+}
+
+pub fn inject_refresh_meta(mut html: Html<String>, refresh_delay: i32) -> Html<String> {
+    if refresh_delay > 0 {
+        let clamped = refresh_delay.clamp(5, 3600);
+        let meta = format!(r#"<meta http-equiv="refresh" content="{}">"#, clamped);
+        if let Some(pos) = html.0.find("</head>") {
+            html.0.insert_str(pos, &format!("    {}\n", meta));
+        }
+    }
+    html
+}
+
+pub fn inject_profile_selector(
+    mut html: Html<String>,
+    profiles: &[crate::models::UserProfile],
+) -> Html<String> {
+    if profiles.is_empty() {
+        return html;
+    }
+    let mut opts = String::from(r#"<option value="0">(Select Profile)</option>"#);
+    for p in profiles {
+        let scope = if p.user_id == 0 { " [Global]" } else { "" };
+        opts.push_str(&format!(
+            r#"<option value="{}" data-platform="{}" data-os="{}" data-os-build="{}">{} / {} / {}{}</option>"#,
+            p.id,
+            html_escape(&p.platform),
+            html_escape(&p.os),
+            html_escape(&p.os_build),
+            html_escape(&p.platform),
+            html_escape(&p.os),
+            html_escape(&p.os_build),
+            scope,
+        ));
+    }
+    let row = format!(
+        r#"<tr>
+                                    <th class="category"><label for="profile_id">Select Profile</label></th>
+                                    <td class="input-col"><select id="profile_id" name="profile_id" data-profile-select class="!w-auto">{}</select></td>
+                                </tr>
+                                "#,
+        opts
+    );
+    let marker = r#"<tr>
+                                    <th class="category"><label for="platform">Platform</label></th>"#;
+    if let Some(pos) = html.0.find(marker) {
+        html.0.insert_str(pos, &row);
+    }
+    html
 }
 
 #[cfg(test)]

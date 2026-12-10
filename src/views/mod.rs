@@ -3,6 +3,7 @@ pub mod auth;
 pub mod bugs;
 pub mod charts;
 pub mod columns;
+pub mod config;
 pub mod custom_fields;
 pub mod filters;
 pub mod formatting;
@@ -10,6 +11,8 @@ pub mod jira;
 pub mod layout;
 pub mod manage;
 pub mod planning;
+pub mod prefs;
+pub mod proj_doc;
 pub mod projects;
 pub mod rss;
 pub mod tags;
@@ -252,6 +255,18 @@ pub fn render_manage_tabs(ctx: &AuthContext, active_tab: &str) -> String {
             r#"<i class="fa fa-folder-open" aria-hidden="true"></i> Manage Projects"#,
             active_tab == "projects",
         ));
+        tabs.push((
+            "config",
+            "/adm_permissions_report",
+            r#"<i class="fa fa-sliders" aria-hidden="true"></i> Manage Configuration"#,
+            active_tab == "config",
+        ));
+        tabs.push((
+            "profiles",
+            "/manage_prof_menu_page",
+            r#"<i class="fa fa-desktop" aria-hidden="true"></i> Global Profiles"#,
+            active_tab == "profiles",
+        ));
     }
     tabs.push((
         "tags",
@@ -305,6 +320,37 @@ pub fn render_manage_tabs(ctx: &AuthContext, active_tab: &str) -> String {
     }
     html.push_str("</ul></nav>");
     html
+}
+
+/// Render the 503 Maintenance Mode HTML page.
+pub fn render_maintenance_page(message: &str) -> Response {
+    let escaped_msg = html_escape(message);
+    let html = format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Maintenance - MantisBT</title>
+    <link rel="stylesheet" href="/assets/tailwind.css">
+</head>
+<body class="login-layout">
+    <div class="login-container">
+        <div class="login-box">
+            <div class="login-header">Scheduled Maintenance</div>
+            <p class="text-sm text-gray-700 mb-4">{}</p>
+            <div class="login-toolbar"><a href="/login">Administrator Login</a></div>
+        </div>
+    </div>
+</body>
+</html>"#,
+        escaped_msg
+    );
+    (
+        axum::http::StatusCode::SERVICE_UNAVAILABLE,
+        axum::response::Html(html),
+    )
+        .into_response()
 }
 
 #[cfg(test)]

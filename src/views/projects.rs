@@ -232,6 +232,31 @@ pub fn render_proj_edit_page(
     proj_users: &[(User, i32)],
     all_users: &[User],
 ) -> Html<String> {
+    render_proj_edit_page_with_flash(
+        ctx,
+        project,
+        subprojects,
+        candidate_subprojs,
+        direct_cats,
+        versions,
+        proj_users,
+        all_users,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_proj_edit_page_with_flash(
+    ctx: &AuthContext,
+    project: &Project,
+    subprojects: &[(Project, bool)],
+    candidate_subprojs: &[Project],
+    direct_cats: &[(Category, String)],
+    versions: &[ProjectVersion],
+    proj_users: &[(User, i32)],
+    all_users: &[User],
+    flash: Option<&str>,
+) -> Html<String> {
     let mut subproj_rows = String::new();
     for (idx, (child, inherit_parent)) in subprojects.iter().enumerate() {
         let row_class = if idx % 2 == 0 {
@@ -676,7 +701,7 @@ pub fn render_proj_edit_page(
         user_select_opts
     );
 
-    render_layout("Edit Project", ctx, None, &content)
+    render_layout("Edit Project", ctx, flash, &content)
 }
 
 pub fn render_proj_create_error(ctx: &AuthContext, err: &str) -> (StatusCode, Html<String>) {
@@ -777,6 +802,67 @@ pub fn render_proj_user_error(ctx: &AuthContext, id: i64, err: &str) -> (StatusC
     (
         StatusCode::BAD_REQUEST,
         render_layout("Project User Error", ctx, Some(err), &content),
+    )
+}
+
+pub fn render_proj_copy_section(
+    project_id: i64,
+    other_projects: &[crate::models::Project],
+) -> String {
+    if other_projects.is_empty() {
+        return String::new();
+    }
+    let mut opts = String::new();
+    for p in other_projects {
+        opts.push_str(&format!(
+            r#"<option value="{}">{}</option>"#,
+            p.id,
+            html_escape(&p.name)
+        ));
+    }
+
+    let copy_row = |action: &str, label: &str| -> String {
+        format!(
+            r#"<tr>
+                <td class="label-col">{label}</td>
+                <td class="input-col">
+                    <form method="POST" action="{action}/{project_id}" class="flex flex-wrap gap-2 items-center m-0">
+                        <select name="direction" class="!w-auto">
+                            <option value="from">Copy From</option>
+                            <option value="to">Copy To</option>
+                        </select>
+                        <select name="other_project_id" class="!w-auto">{opts}</select>
+                        <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-copy" aria-hidden="true"></i> Copy</button>
+                    </form>
+                </td>
+            </tr>"#,
+            label = label,
+            action = action,
+            project_id = project_id,
+            opts = opts,
+        )
+    };
+
+    format!(
+        r#"<div class="widget-box widget-color-blue2 mt-4">
+            <div class="widget-header">
+                <h4 class="widget-title"><i class="fa fa-copy" aria-hidden="true"></i> Cross-Project Copy Utilities</h4>
+            </div>
+            <div class="widget-body">
+                <div class="table-responsive">
+                    <table class="form-table">
+                        {cats}
+                        {vers}
+                        {users}
+                        {cfs}
+                    </table>
+                </div>
+            </div>
+        </div>"#,
+        cats = copy_row("/manage_proj_copy_categories", "Categories"),
+        vers = copy_row("/manage_proj_copy_versions", "Versions"),
+        users = copy_row("/manage_proj_copy_users", "Project Users"),
+        cfs = copy_row("/manage_proj_copy_custom_fields", "Custom Fields"),
     )
 }
 

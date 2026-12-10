@@ -990,7 +990,7 @@ dependencies = [
 
 [[package]]
 name = "rust-mantis-bt"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "axum",
  "http-body-util",

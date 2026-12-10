@@ -117,7 +117,7 @@ This document summarizes the feature comparison between `rust-mantis-bt` and ups
 
 ---
 
-### Phase 4 — Configuration Management, Advanced Auth & Email SMTP
+### Phase 4 — Configuration Management, Advanced Auth & Email SMTP (Completed)
 
 *Goal: Make the system enterprise-ready with runtime configuration without code edits.*
 

@@ -498,3 +498,10 @@ async fn test_core_pages_have_zero_inline_js_and_zero_inline_event_handlers() {
     let signup_success_html = crate::views::auth::render_signup_success_page("csp_user").0;
     assert_no_inline_js("render_signup_success_page", &signup_success_html);
 }
+
+#[test]
+fn conditional_get_accepts_weak_and_list_validators() {
+    assert!(etag_matches("W/\"abc\", \"other\"", "\"abc\""));
+    assert!(etag_matches(" * ", "\"abc\""));
+    assert!(!etag_matches("\"abcd\"", "\"abc\""));
+}

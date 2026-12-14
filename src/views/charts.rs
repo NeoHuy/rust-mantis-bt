@@ -53,8 +53,9 @@ pub fn render_horizontal_bar_chart(title: &str, items: &[(String, usize, &str)])
 
     if non_zero.is_empty() || max_val == 0 || total == 0 {
         return format!(
-            r#"<div class="text-xs text-gray-500 text-center py-8" role="region" aria-label="{}">No chart data available.</div>"#,
-            html_escape(title)
+            r#"<div class="text-xs text-gray-500 text-center py-8" role="region" aria-label="{}">{i18n_no_chart_data_available}</div>"#,
+            html_escape(title),
+            i18n_no_chart_data_available = crate::views::locale::tr("No chart data available."),
         );
     }
 
@@ -114,8 +115,9 @@ pub fn render_donut_chart(title: &str, items: &[(String, usize, &str)]) -> Strin
 
     if non_zero.is_empty() || total == 0 {
         return format!(
-            r#"<div class="text-xs text-gray-500 text-center py-8" role="region" aria-label="{}">No chart data available.</div>"#,
-            html_escape(title)
+            r#"<div class="text-xs text-gray-500 text-center py-8" role="region" aria-label="{}">{i18n_no_chart_data_available}</div>"#,
+            html_escape(title),
+            i18n_no_chart_data_available = crate::views::locale::tr("No chart data available."),
         );
     }
 
@@ -189,8 +191,9 @@ pub fn render_donut_chart(title: &str, items: &[(String, usize, &str)]) -> Strin
 pub fn render_issues_trend_svg(title: &str, points: &[TrendPoint]) -> String {
     if points.is_empty() {
         return format!(
-            r#"<div class="text-xs text-gray-500 text-center py-8" role="region" aria-label="{}">No trend data available.</div>"#,
-            html_escape(title)
+            r#"<div class="text-xs text-gray-500 text-center py-8" role="region" aria-label="{}">{i18n_no_trend_data_available}</div>"#,
+            html_escape(title),
+            i18n_no_trend_data_available = crate::views::locale::tr("No trend data available."),
         );
     }
 

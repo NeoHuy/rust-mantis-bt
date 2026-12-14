@@ -7980,8 +7980,8 @@ impl Db {
             .map(|r| r.as_str())
             .unwrap_or("open");
 
-        let date_submitted_str = crate::views::format_timestamp(bug.date_submitted);
-        let last_updated_str = crate::views::format_timestamp(bug.last_updated);
+        let date_submitted_str = crate::views::format_utc_timestamp(bug.date_submitted);
+        let last_updated_str = crate::views::format_utc_timestamp(bug.last_updated);
 
         let bug_url = format!(
             "{}/view_bug_page/{}",
@@ -8046,7 +8046,7 @@ impl Db {
 
         if let Some((note_id, author_name, note_date, note_text)) = current_note {
             let note_sep = "----------------------------------------------------------------------";
-            let date_str = crate::views::format_timestamp(note_date);
+            let date_str = crate::views::format_utc_timestamp(note_date);
             body.push_str(SEP);
             body.push_str("\n\n");
             body.push_str(note_sep);
@@ -8091,7 +8091,7 @@ impl Db {
                 } else {
                     "(Unknown)"
                 };
-                let date_str = crate::views::format_timestamp(h.date_modified);
+                let date_str = crate::views::format_utc_timestamp(h.date_modified);
 
                 let (field, change) =
                     Self::format_history_field_change(conn, &h, &mut user_cache, &cat_cache);
@@ -11023,6 +11023,39 @@ impl Db {
         } else {
             Err("Invalid migration direction.".to_string())
         }
+    }
+
+    /// Tag definitions are global. Counts only include issues visible to this user.
+    pub fn list_tags_for_user(&self, user: &User) -> rusqlite::Result<Vec<(Tag, i64)>> {
+        let tags = self.list_tags()?;
+        let conn = self.conn();
+        let mut counts = HashMap::<i64, i64>::new();
+        let mut access = HashMap::new();
+        let mut stmt=conn.prepare("SELECT bt.tag_id,b.project_id,
+          SUM(CASE WHEN b.view_state=50 AND b.reporter_id<>?1 AND b.handler_id<>?1 THEN 0 ELSE 1 END),COUNT(*)
+          FROM mantis_bug_tag_table bt JOIN mantis_bug_table b ON b.id=bt.bug_id GROUP BY bt.tag_id,b.project_id")?;
+        let mut rows = stmt.query(params![user.id])?;
+        while let Some(row) = rows.next()? {
+            let project: i64 = row.get(1)?;
+            let eff = *access.entry(project).or_insert_with(|| {
+                Self::query_effective_access_level(&conn, user, project).unwrap_or_default()
+            });
+            if eff >= crate::models::ACCESS_VIEWER {
+                *counts.entry(row.get(0)?).or_default() +=
+                    row.get::<_, i64>(if eff >= crate::models::ACCESS_DEVELOPER {
+                        3
+                    } else {
+                        2
+                    })?;
+            }
+        }
+        Ok(tags
+            .into_iter()
+            .map(|t| {
+                let count = counts.get(&t.id).copied().unwrap_or_default();
+                (t, count)
+            })
+            .collect())
     }
 }
 

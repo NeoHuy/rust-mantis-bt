@@ -159,7 +159,7 @@ pub fn render_manage_filter_page(
     let mut rows_html = String::new();
     if filters.is_empty() {
         rows_html.push_str(
-            r#"<tr><td colspan="7" class="text-center py-4 text-gray-500">No saved filters found for the selected project.</td></tr>"#,
+            if crate::views::locale::language()=="vi" {r#"<tr><td colspan="7" class="text-center py-4 text-gray-500">Dự án này chưa có bộ lọc đã lưu.</td></tr>"#} else {r#"<tr><td colspan="7" class="text-center py-4 text-gray-500">No saved filters found for the selected project.</td></tr>"#},
         );
     } else {
         for (idx, sf) in filters.iter().enumerate() {
@@ -181,9 +181,17 @@ pub fn render_manage_filter_page(
                 .cloned()
                 .unwrap_or_else(|| format!("user#{}", sf.user_id));
             let vis_badge = if sf.is_public != 0 {
-                r#"<span class="badge badge-success">Public</span>"#
+                if crate::views::locale::language() == "vi" {
+                    r#"<span class="badge badge-success">Công khai</span>"#
+                } else {
+                    r#"<span class="badge badge-success">Public</span>"#
+                }
             } else {
-                r#"<span class="badge badge-info">Private</span>"#
+                if crate::views::locale::language() == "vi" {
+                    r#"<span class="badge badge-info">Riêng tư</span>"#
+                } else {
+                    r#"<span class="badge badge-info">Private</span>"#
+                }
             };
             let parsed_filter: BugFilter =
                 serde_json::from_str(&sf.filter_string).unwrap_or_default();
@@ -201,8 +209,9 @@ pub fn render_manage_filter_page(
             let can_manage = manageable_ids.contains(&sf.id);
             let edit_btn = if can_manage {
                 format!(
-                    r#"<a href="/manage_filter_edit_page/{}" class="btn btn-white btn-round btn-sm"><i class="fa fa-pencil" aria-hidden="true"></i> Edit</a>"#,
-                    sf.id
+                    r#"<a href="/manage_filter_edit_page/{}" class="btn btn-white btn-round btn-sm"><i class="fa fa-pencil" aria-hidden="true"></i> {i18n_edit}</a>"#,
+                    sf.id,
+                    i18n_edit = crate::views::locale::tr("Edit"),
                 )
             } else {
                 String::new()
@@ -211,9 +220,10 @@ pub fn render_manage_filter_page(
                 format!(
                     r#"<form method="POST" action="/filter_delete/{}" class="inline-form">
                         <input type="hidden" name="return_to" value="manage">
-                        <button type="submit" class="btn btn-danger btn-white btn-round btn-sm" data-confirm="Delete filter?"><i class="fa fa-trash-o" aria-hidden="true"></i> Delete</button>
+                        <button type="submit" class="btn btn-danger btn-white btn-round btn-sm" data-confirm="Delete filter?"><i class="fa fa-trash-o" aria-hidden="true"></i> {i18n_delete}</button>
                     </form>"#,
-                    sf.id
+                    sf.id,
+                    i18n_delete = crate::views::locale::tr("Delete"),
                 )
             } else {
                 String::new()
@@ -229,12 +239,12 @@ pub fn render_manage_filter_page(
                     <td>
                         <div class="inline-flex items-center gap-1.5">
                             <input type="text" id="filter-permalink-{}" value="{}" readonly class="!w-44 text-xs bg-gray-50" aria-label="Filter permalink">
-                            <button type="button" class="btn btn-white btn-round btn-sm" data-copy-target="filter-permalink-{}" title="Copy Permalink"><i class="fa fa-link" aria-hidden="true"></i> Copy Permalink</button>
+                            <button type="button" class="btn btn-white btn-round btn-sm" data-copy-target="filter-permalink-{}" title="Copy Permalink"><i class="fa fa-link" aria-hidden="true"></i> {i18n_copy_permalink}</button>
                         </div>
                     </td>
                     <td class="whitespace-nowrap">
                         <div class="inline-flex items-center gap-1.5">
-                            <a href="{}" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-check" aria-hidden="true"></i> Apply</a>
+                            <a href="{}" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-check" aria-hidden="true"></i> {i18n_apply}</a>
                             <a href="/issues_rss?filter_id={}" class="btn btn-white btn-round btn-sm" title="Issues RSS Feed"><i class="fa fa-rss text-orange-600" aria-hidden="true"></i> RSS</a>
                             {}
                             {}
@@ -255,7 +265,10 @@ pub fn render_manage_filter_page(
                 sf.id,
                 edit_btn,
                 delete_form
-            ));
+            ,
+        i18n_copy_permalink = crate::views::locale::tr("Copy Permalink"),
+        i18n_apply = crate::views::locale::tr("Apply"),
+));
         }
     }
 
@@ -268,7 +281,7 @@ pub fn render_manage_filter_page(
                 </h4>
                 <div class="widget-toolbar">
                     <a href="/view_all_bug_page" class="btn btn-white btn-round btn-sm">
-                        <i class="fa fa-arrow-left" aria-hidden="true"></i> Back to View Issues
+                        <i class="fa fa-arrow-left" aria-hidden="true"></i> {i18n_back_to_view_issues}
                     </a>
                 </div>
             </div>
@@ -278,13 +291,13 @@ pub fn render_manage_filter_page(
                         <table class="data-table !mb-0 !border-0">
                             <thead>
                                 <tr>
-                                    <th>Filter Name</th>
-                                    <th>Project</th>
-                                    <th>Criteria</th>
-                                    <th class="text-center">Visibility</th>
-                                    <th>Owner</th>
-                                    <th>Shareable Permalink</th>
-                                    <th>Actions</th>
+                                    <th>{i18n_filter_name}</th>
+                                    <th>{i18n_project}</th>
+                                    <th>{i18n_criteria}</th>
+                                    <th class="text-center">{i18n_visibility}</th>
+                                    <th>{i18n_owner}</th>
+                                    <th>{i18n_shareable_permalink}</th>
+                                    <th>{i18n_actions}</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -297,7 +310,15 @@ pub fn render_manage_filter_page(
         </div>"#,
         err_banner,
         filters.len(),
-        rows_html
+        rows_html,
+        i18n_back_to_view_issues = crate::views::locale::tr("Back to View Issues"),
+        i18n_filter_name = crate::views::locale::tr("Filter Name"),
+        i18n_project = crate::views::locale::tr("Project"),
+        i18n_criteria = crate::views::locale::tr("Criteria"),
+        i18n_visibility = crate::views::locale::tr("Visibility"),
+        i18n_owner = crate::views::locale::tr("Owner"),
+        i18n_shareable_permalink = crate::views::locale::tr("Shareable Permalink"),
+        i18n_actions = crate::views::locale::tr("Actions"),
     );
 
     render_layout("Manage Filters", ctx, msg, &content)
@@ -317,8 +338,9 @@ pub fn render_manage_filter_edit_page(
         .unwrap_or_default();
 
     let mut project_opts = format!(
-        r#"<option value="0" {}>All Projects</option>"#,
-        if sf.project_id == 0 { "selected" } else { "" }
+        r#"<option value="0" {}>{i18n_all_projects}</option>"#,
+        if sf.project_id == 0 { "selected" } else { "" },
+        i18n_all_projects = crate::views::locale::tr("All Projects"),
     );
     for (pid, pname) in projects {
         let sel = if sf.project_id == *pid {
@@ -339,13 +361,19 @@ pub fn render_manage_filter_edit_page(
         let priv_checked = if sf.is_public == 0 { "checked" } else { "" };
         format!(
             r#"<tr>
-                <td class="label-col">Visibility</td>
+                <td class="label-col">{i18n_visibility}</td>
                 <td class="input-col">
-                    <label class="inline-label"><input type="radio" name="is_public" value="1" {}> Public (visible to all users with project access)</label>
-                    <label class="inline-label"><input type="radio" name="is_public" value="0" {}> Private (only visible to owner)</label>
+                    <label class="inline-label"><input type="radio" name="is_public" value="1" {}> {i18n_public_visible_to_all_users_with_pr}</label>
+                    <label class="inline-label"><input type="radio" name="is_public" value="0" {}> {i18n_private_only_visible_to_owner}</label>
                 </td>
             </tr>"#,
-            pub_checked, priv_checked
+            pub_checked,
+            priv_checked,
+            i18n_visibility = crate::views::locale::tr("Visibility"),
+            i18n_public_visible_to_all_users_with_pr =
+                crate::views::locale::tr("Public (visible to all users with project access)"),
+            i18n_private_only_visible_to_owner =
+                crate::views::locale::tr("Private (only visible to owner)"),
         )
     } else {
         let label = if sf.is_public != 0 {
@@ -355,10 +383,11 @@ pub fn render_manage_filter_edit_page(
         };
         format!(
             r#"<tr>
-                <td class="label-col">Visibility</td>
+                <td class="label-col">{i18n_visibility}</td>
                 <td class="input-col"><strong>{}</strong> <span class="text-xs text-gray-500">(Owner with Manager privileges required to change visibility)</span></td>
             </tr>"#,
-            label
+            label,
+            i18n_visibility = crate::views::locale::tr("Visibility"),
         )
     };
 
@@ -395,66 +424,66 @@ pub fn render_manage_filter_edit_page(
                     <i class="fa fa-pencil" aria-hidden="true"></i> Edit Saved Filter: {}
                 </h4>
                 <div class="widget-toolbar">
-                    <a href="{}" class="btn btn-white btn-round btn-sm"><i class="fa fa-check" aria-hidden="true"></i> Apply Filter</a>
-                    <a href="/issues_rss?filter_id={}" class="btn btn-white btn-round btn-sm"><i class="fa fa-rss text-orange-600" aria-hidden="true"></i> RSS Feed</a>
-                    <a href="/manage_filter_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-arrow-left" aria-hidden="true"></i> Back</a>
+                    <a href="{}" class="btn btn-white btn-round btn-sm"><i class="fa fa-check" aria-hidden="true"></i> {i18n_apply_filter}</a>
+                    <a href="/issues_rss?filter_id={}" class="btn btn-white btn-round btn-sm"><i class="fa fa-rss text-orange-600" aria-hidden="true"></i> {i18n_rss_feed}</a>
+                    <a href="/manage_filter_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-arrow-left" aria-hidden="true"></i> {i18n_back}</a>
                 </div>
             </div>
             <div class="widget-body">
                 <form method="POST" action="/manage_filter_update/{}">
                     <table class="form-table form-table-left">
                         <tr>
-                            <td class="label-col">Filter Name <span class="required">*</span></td>
+                            <td class="label-col">{i18n_filter_name} <span class="required">*</span></td>
                             <td class="input-col"><input type="text" name="name" value="{}" required maxlength="64"></td>
                         </tr>
                         <tr>
-                            <td class="label-col">Project</td>
+                            <td class="label-col">{i18n_project}</td>
                             <td class="input-col">
                                 <select name="project_id" class="select-auto">{}</select>
                             </td>
                         </tr>
                         {}
                         <tr>
-                            <td class="label-col">Match Type</td>
+                            <td class="label-col">{i18n_match_type}</td>
                             <td class="input-col">
                                 <select name="match_type" class="select-auto">
-                                    <option value="0" {}>Match All Criteria (AND)</option>
-                                    <option value="1" {}>Match Any Criterion (OR)</option>
+                                    <option value="0" {}>{i18n_match_all_criteria_and}</option>
+                                    <option value="1" {}>{i18n_match_any_criterion_or}</option>
                                 </select>
                             </td>
                         </tr>
                         <tr>
-                            <td class="label-col">Stored Criteria</td>
+                            <td class="label-col">{i18n_stored_criteria}</td>
                             <td class="input-col"><div class="flex flex-wrap gap-1.5">{}</div></td>
                         </tr>
                         <tr>
-                            <td class="label-col">Saved Filter Permalink</td>
+                            <td class="label-col">{i18n_saved_filter_permalink}</td>
                             <td class="input-col">
                                 <div class="inline-flex items-center gap-2 flex-wrap">
                                     <input type="text" id="edit-filter-permalink" value="{}" readonly class="!w-80 bg-gray-50 text-xs">
-                                    <button type="button" class="btn btn-white btn-round btn-sm" data-copy-target="edit-filter-permalink"><i class="fa fa-link" aria-hidden="true"></i> Copy Link</button>
+                                    <button type="button" class="btn btn-white btn-round btn-sm" data-copy-target="edit-filter-permalink"><i class="fa fa-link" aria-hidden="true"></i> {i18n_copy_link}</button>
                                 </div>
                             </td>
                         </tr>
                         <tr>
-                            <td class="label-col">Criteria Query Permalink</td>
+                            <td class="label-col">{i18n_criteria_query_permalink}</td>
                             <td class="input-col">
                                 <div class="inline-flex items-center gap-2 flex-wrap">
                                     <input type="text" id="edit-criteria-permalink" value="{}" readonly class="!w-80 bg-gray-50 text-xs">
-                                    <button type="button" class="btn btn-white btn-round btn-sm" data-copy-target="edit-criteria-permalink"><i class="fa fa-link" aria-hidden="true"></i> Copy Criteria URL</button>
+                                    <button type="button" class="btn btn-white btn-round btn-sm" data-copy-target="edit-criteria-permalink"><i class="fa fa-link" aria-hidden="true"></i> {i18n_copy_criteria_url}</button>
                                 </div>
                             </td>
                         </tr>
                     </table>
                     <div class="mt-3 flex items-center gap-2">
-                        <button type="submit" class="btn btn-primary btn-sm"><i class="fa fa-save" aria-hidden="true"></i> Update Filter</button>
-                        <a href="/manage_filter_page" class="btn btn-white btn-round btn-sm">Cancel</a>
+                        <button type="submit" class="btn btn-primary btn-sm"><i class="fa fa-save" aria-hidden="true"></i> {i18n_update_filter}</button>
+                        <a href="/manage_filter_page" class="btn btn-white btn-round btn-sm">{i18n_cancel}</a>
                     </div>
                 </form>
                 <div class="mt-4 pt-3 border-t border-gray-200">
                     <form method="POST" action="/filter_delete/{}" class="inline-form">
                         <input type="hidden" name="return_to" value="manage">
-                        <button type="submit" class="btn btn-danger btn-white btn-round btn-sm" data-confirm="Delete this saved filter?"><i class="fa fa-trash-o" aria-hidden="true"></i> Delete Filter</button>
+                        <button type="submit" class="btn btn-danger btn-white btn-round btn-sm" data-confirm="Delete this saved filter?"><i class="fa fa-trash-o" aria-hidden="true"></i> {i18n_delete_filter}</button>
                     </form>
                 </div>
             </div>
@@ -472,7 +501,23 @@ pub fn render_manage_filter_edit_page(
         criteria_badges,
         html_escape(&id_permalink),
         html_escape(&criteria_permalink),
-        sf.id
+        sf.id,
+        i18n_apply_filter = crate::views::locale::tr("Apply Filter"),
+        i18n_rss_feed = crate::views::locale::tr("RSS Feed"),
+        i18n_back = crate::views::locale::tr("Back"),
+        i18n_filter_name = crate::views::locale::tr("Filter Name"),
+        i18n_project = crate::views::locale::tr("Project"),
+        i18n_match_type = crate::views::locale::tr("Match Type"),
+        i18n_match_all_criteria_and = crate::views::locale::tr("Match All Criteria (AND)"),
+        i18n_match_any_criterion_or = crate::views::locale::tr("Match Any Criterion (OR)"),
+        i18n_stored_criteria = crate::views::locale::tr("Stored Criteria"),
+        i18n_saved_filter_permalink = crate::views::locale::tr("Saved Filter Permalink"),
+        i18n_copy_link = crate::views::locale::tr("Copy Link"),
+        i18n_criteria_query_permalink = crate::views::locale::tr("Criteria Query Permalink"),
+        i18n_copy_criteria_url = crate::views::locale::tr("Copy Criteria URL"),
+        i18n_update_filter = crate::views::locale::tr("Update Filter"),
+        i18n_cancel = crate::views::locale::tr("Cancel"),
+        i18n_delete_filter = crate::views::locale::tr("Delete Filter"),
     );
 
     render_layout("Edit Filter", ctx, msg, &content)

@@ -65,14 +65,30 @@ pub fn render_roadmap_page_with_options(
         .len();
 
     let toggle_btn = if show_released {
-        r#"<a href="/roadmap_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-filter" aria-hidden="true"></i> Unreleased Only</a>"#
+        if crate::views::locale::language() == "vi" {
+            r#"<a href="/roadmap_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-filter" aria-hidden="true"></i> Chỉ bản chưa phát hành</a>"#
+        } else {
+            r#"<a href="/roadmap_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-filter" aria-hidden="true"></i> Unreleased Only</a>"#
+        }
     } else {
-        r#"<a href="/roadmap_page?show_released=1" class="btn btn-white btn-round btn-sm"><i class="fa fa-history" aria-hidden="true"></i> Show Released Versions</a>"#
+        if crate::views::locale::language() == "vi" {
+            r#"<a href="/roadmap_page?show_released=1" class="btn btn-white btn-round btn-sm"><i class="fa fa-history" aria-hidden="true"></i> Hiện các phiên bản đã phát hành</a>"#
+        } else {
+            r#"<a href="/roadmap_page?show_released=1" class="btn btn-white btn-round btn-sm"><i class="fa fa-history" aria-hidden="true"></i> Show Released Versions</a>"#
+        }
     };
 
     if version_groups.is_empty() {
         sections_html.push_str(
-            r#"<div class="widget-box widget-color-blue2">
+            if crate::views::locale::language()=="vi" {r#"<div class="widget-box widget-color-blue2">
+                <div class="widget-header">
+                    <h4 class="widget-title"><i class="fa fa-road" aria-hidden="true"></i> Lộ trình</h4>
+                </div>
+                <div class="widget-body">
+                    <p>Không có vấn đề nào có phiên bản đích.</p>
+                    <p class="mt-2"><a href="/changelog_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-retweet" aria-hidden="true"></i> Xem thay đổi của phiên bản đã phát hành</a></p>
+                </div>
+            </div>"#} else {r#"<div class="widget-box widget-color-blue2">
                 <div class="widget-header">
                     <h4 class="widget-title"><i class="fa fa-road" aria-hidden="true"></i> Roadmap</h4>
                 </div>
@@ -80,7 +96,7 @@ pub fn render_roadmap_page_with_options(
                     <p>No roadmap items with a Target Version found.</p>
                     <p class="mt-2"><a href="/changelog_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-retweet" aria-hidden="true"></i> View Changelog for Released Versions</a></p>
                 </div>
-            </div>"#,
+            </div>"#},
         );
     } else {
         for group in version_groups {
@@ -88,9 +104,17 @@ pub fn render_roadmap_page_with_options(
             let resolved = group.bugs.iter().filter(|b| b.status >= 80).count();
             let pct = (resolved * 100).checked_div(total).unwrap_or(0);
             let badge = if group.released {
-                r#" <span class="badge badge-success">Released</span>"#
+                if crate::views::locale::language() == "vi" {
+                    r#" <span class="badge badge-success">Đã phát hành</span>"#
+                } else {
+                    r#" <span class="badge badge-success">Released</span>"#
+                }
             } else {
-                r#" <span class="badge badge-warning">Planned</span>"#
+                if crate::views::locale::language() == "vi" {
+                    r#" <span class="badge badge-warning">Đã lên kế hoạch</span>"#
+                } else {
+                    r#" <span class="badge badge-warning">Planned</span>"#
+                }
             };
             let proj_badge = if distinct_projects_count > 1 {
                 if let Some(ref pname) = group.project_name {
@@ -139,7 +163,7 @@ pub fn render_roadmap_page_with_options(
             let mut list_html = String::new();
             if group.bugs.is_empty() {
                 list_html.push_str(
-                    r#"<li class="list-none text-[#595959]">No issues targeted for this version.</li>"#,
+                    if crate::views::locale::language()=="vi" {r#"<li class="list-none text-[#595959]">Chưa có vấn đề nào cho phiên bản này.</li>"#} else {r#"<li class="list-none text-[#595959]">No issues targeted for this version.</li>"#},
                 );
             } else {
                 for b in &group.bugs {
@@ -186,7 +210,7 @@ pub fn render_roadmap_page_with_options(
                         <h4 class="widget-title"><i class="fa fa-road" aria-hidden="true"></i> Target Version: {version} — {resolved} / {total} resolved ({pct}%){badge}{proj_badge}</h4>
                         <div class="widget-toolbar">
                             {scheduled_html}
-                            <a href="{view_issues_href}" class="btn btn-white btn-round btn-sm"><i class="fa fa-list" aria-hidden="true"></i> View Issues</a>
+                            <a href="{view_issues_href}" class="btn btn-white btn-round btn-sm"><i class="fa fa-list" aria-hidden="true"></i> {i18n_view_issues}</a>
                         </div>
                     </div>
                     <div class="widget-body">
@@ -207,21 +231,25 @@ pub fn render_roadmap_page_with_options(
                 scheduled_html = scheduled_html,
                 view_issues_href = view_issues_href,
                 list_html = list_html
-            ));
+            ,
+        i18n_view_issues = crate::views::locale::tr("View Issues"),
+));
         }
     }
 
     let content = format!(
         r#"<div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h2 class="section-title mb-0 border-none"><i class="fa fa-road" aria-hidden="true"></i> Roadmap</h2>
+            <h2 class="section-title mb-0 border-none"><i class="fa fa-road" aria-hidden="true"></i> {i18n_roadmap}</h2>
             <div class="flex items-center gap-2">
                 {toggle_btn}
-                <a href="/changelog_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-retweet" aria-hidden="true"></i> Changelog</a>
+                <a href="/changelog_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-retweet" aria-hidden="true"></i> {i18n_changelog}</a>
             </div>
         </div>
         {sections_html}"#,
         toggle_btn = toggle_btn,
-        sections_html = sections_html
+        sections_html = sections_html,
+        i18n_roadmap = crate::views::locale::tr("Roadmap"),
+        i18n_changelog = crate::views::locale::tr("Changelog"),
     );
 
     render_layout("Roadmap", ctx, None, &content)
@@ -247,14 +275,21 @@ pub fn render_changelog_page_with_dates(
     let mut sections_html = String::new();
     if by_fixed.is_empty() {
         sections_html.push_str(
-            r#"<div class="widget-box widget-color-blue2">
+            if crate::views::locale::language()=="vi" {r#"<div class="widget-box widget-color-blue2">
+                <div class="widget-header">
+                    <h4 class="widget-title"><i class="fa fa-retweet" aria-hidden="true"></i> Nhật ký thay đổi</h4>
+                </div>
+                <div class="widget-body">
+                    <p>Không tìm thấy vấn đề đã giải quyết có phiên bản sửa lỗi.</p>
+                </div>
+            </div>"#} else {r#"<div class="widget-box widget-color-blue2">
                 <div class="widget-header">
                     <h4 class="widget-title"><i class="fa fa-retweet" aria-hidden="true"></i> Changelog</h4>
                 </div>
                 <div class="widget-body">
                     <p>No resolved issues with a Fixed in Version found.</p>
                 </div>
-            </div>"#,
+            </div>"#},
         );
     } else {
         for (ver, items) in by_fixed {
@@ -330,7 +365,7 @@ pub fn render_changelog_page_with_dates(
                         <h4 class="widget-title"><i class="fa fa-retweet" aria-hidden="true"></i> Version: {ver} ({count} issues fixed)</h4>
                         <div class="widget-toolbar">
                             {release_date_badge}
-                            <a href="{view_issues_href}" class="btn btn-white btn-round btn-sm"><i class="fa fa-list" aria-hidden="true"></i> View Issues</a>
+                            <a href="{view_issues_href}" class="btn btn-white btn-round btn-sm"><i class="fa fa-list" aria-hidden="true"></i> {i18n_view_issues}</a>
                         </div>
                     </div>
                     <div class="widget-body">
@@ -344,17 +379,21 @@ pub fn render_changelog_page_with_dates(
                 release_date_badge = release_date_badge,
                 view_issues_href = view_issues_href,
                 list_html = list_html
-            ));
+            ,
+        i18n_view_issues = crate::views::locale::tr("View Issues"),
+));
         }
     }
 
     let content = format!(
         r#"<div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h2 class="section-title mb-0 border-none"><i class="fa fa-retweet" aria-hidden="true"></i> Changelog</h2>
-            <a href="/roadmap_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-road" aria-hidden="true"></i> Roadmap</a>
+            <h2 class="section-title mb-0 border-none"><i class="fa fa-retweet" aria-hidden="true"></i> {i18n_changelog}</h2>
+            <a href="/roadmap_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-road" aria-hidden="true"></i> {i18n_roadmap}</a>
         </div>
         {}"#,
-        sections_html
+        sections_html,
+        i18n_changelog = crate::views::locale::tr("Changelog"),
+        i18n_roadmap = crate::views::locale::tr("Roadmap"),
     );
 
     render_layout("Changelog", ctx, None, &content)
@@ -368,7 +407,11 @@ fn render_summary_ratio_widget(
 ) -> String {
     let mut rows_html = String::new();
     if rows.is_empty() {
-        rows_html.push_str(r#"<tr><td colspan="5">No data available.</td></tr>"#);
+        rows_html.push_str(if crate::views::locale::language() == "vi" {
+            r#"<tr><td colspan="5">Chưa có dữ liệu.</td></tr>"#
+        } else {
+            r#"<tr><td colspan="5">No data available.</td></tr>"#
+        });
     } else {
         for (idx, (label_html, counts)) in rows.iter().enumerate() {
             let row_cls = if idx % 2 == 0 {
@@ -399,10 +442,10 @@ fn render_summary_ratio_widget(
                         <thead>
                             <tr>
                                 <th>{key_col}</th>
-                                <th>Open</th>
-                                <th>Resolved</th>
-                                <th>Closed</th>
-                                <th>Total</th>
+                                <th>{i18n_open}</th>
+                                <th>{i18n_resolved}</th>
+                                <th>{i18n_closed}</th>
+                                <th>{i18n_total}</th>
                             </tr>
                         </thead>
                         <tbody>{rows_html}</tbody>
@@ -413,7 +456,11 @@ fn render_summary_ratio_widget(
         icon = icon,
         title = html_escape(title),
         key_col = html_escape(key_col),
-        rows_html = rows_html
+        rows_html = rows_html,
+        i18n_open = crate::views::locale::tr("Open"),
+        i18n_resolved = crate::views::locale::tr("Resolved"),
+        i18n_closed = crate::views::locale::tr("Closed"),
+        i18n_total = crate::views::locale::tr("Total"),
     )
 }
 
@@ -483,7 +530,7 @@ pub fn render_summary_page(
     );
 
     let content = format!(
-        r#"<div class="section-title"><i class="fa fa-bar-chart-o" aria-hidden="true"></i> Summary Statistics</div>
+        r#"<div class="section-title"><i class="fa fa-bar-chart-o" aria-hidden="true"></i> {i18n_summary_statistics}</div>
         <div class="widget-box widget-color-blue2">
             <div class="widget-header">
                 <h4 class="widget-title"><i class="fa fa-dashboard" aria-hidden="true"></i> Overview (Total Issues: {})</h4>
@@ -492,7 +539,7 @@ pub fn render_summary_page(
                 <div class="table-responsive">
                     <table class="data-table" style="margin-bottom:0;">
                         <thead>
-                            <tr><th>Open</th><th>Resolved</th><th>Closed</th><th>Total</th></tr>
+                            <tr><th>{i18n_open}</th><th>{i18n_resolved}</th><th>{i18n_closed}</th><th>{i18n_total}</th></tr>
                         </thead>
                         <tbody>
                             <tr class="zebra-odd"><td>{}</td><td>{}</td><td>{}</td><td><strong>{}</strong></td></tr>
@@ -523,7 +570,12 @@ pub fn render_summary_page(
         cat_widget = cat_widget,
         res_widget = res_widget,
         rep_widget = rep_widget,
-        hnd_widget = hnd_widget
+        hnd_widget = hnd_widget,
+        i18n_summary_statistics = crate::views::locale::tr("Summary Statistics"),
+        i18n_open = crate::views::locale::tr("Open"),
+        i18n_resolved = crate::views::locale::tr("Resolved"),
+        i18n_closed = crate::views::locale::tr("Closed"),
+        i18n_total = crate::views::locale::tr("Total"),
     );
 
     render_layout("Summary", ctx, None, &content)
@@ -542,14 +594,17 @@ fn render_summary_subnav(active_graphs: bool) -> String {
     };
     format!(
         r#"<div class="sub-nav-tabs">
-            <a href="/summary_page"{summary_cls}><i class="fa fa-table" aria-hidden="true"></i> Summary Tables</a>
-            <a href="/summary_graph_page"{graph_cls}><i class="fa fa-area-chart" aria-hidden="true"></i> Graphs &amp; Charts</a>
+            <a href="/summary_page"{summary_cls}><i class="fa fa-table" aria-hidden="true"></i> {i18n_summary_tables}</a>
+            <a href="/summary_graph_page"{graph_cls}><i class="fa fa-area-chart" aria-hidden="true"></i> {i18n_graphs_amp_charts}</a>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h2 class="section-title mb-0 border-none"><i class="fa fa-bar-chart-o" aria-hidden="true"></i> Summary Statistics</h2>
+            <h2 class="section-title mb-0 border-none"><i class="fa fa-bar-chart-o" aria-hidden="true"></i> {i18n_summary_statistics}</h2>
         </div>"#,
         summary_cls = summary_cls,
         graph_cls = graph_cls,
+        i18n_summary_tables = crate::views::locale::tr("Summary Tables"),
+        i18n_graphs_amp_charts = crate::views::locale::tr("Graphs &amp; Charts"),
+        i18n_summary_statistics = crate::views::locale::tr("Summary Statistics"),
     )
 }
 
@@ -698,19 +753,28 @@ pub fn render_summary_page_extended(
     }
     let by_date_widget = format!(
         r#"<div class="widget-box widget-color-blue2">
-            <div class="widget-header"><h4 class="widget-title"><i class="fa fa-calendar" aria-hidden="true"></i> By Date (Opened vs Resolved)</h4></div>
+            <div class="widget-header"><h4 class="widget-title"><i class="fa fa-calendar" aria-hidden="true"></i> {i18n_by_date_opened_vs_resolved}</h4></div>
             <div class="widget-body"><div class="table-responsive">
                 <table class="data-table">
-                    <thead><tr><th>Window</th><th>Opened</th><th>Resolved</th><th>Balance</th></tr></thead>
+                    <thead><tr><th>{i18n_window}</th><th>{i18n_opened}</th><th>{i18n_resolved}</th><th>{i18n_balance}</th></tr></thead>
                     <tbody>{date_rows_html}</tbody>
                 </table>
             </div></div>
-        </div>"#
+        </div>"#,
+        i18n_by_date_opened_vs_resolved = crate::views::locale::tr("By Date (Opened vs Resolved)"),
+        i18n_window = crate::views::locale::tr("Window"),
+        i18n_opened = crate::views::locale::tr("Opened"),
+        i18n_resolved = crate::views::locale::tr("Resolved"),
+        i18n_balance = crate::views::locale::tr("Balance"),
     );
 
     let mut longest_rows_html = String::new();
     if summary.longest_open.is_empty() {
-        longest_rows_html.push_str(r#"<tr><td colspan="2">No open issues.</td></tr>"#);
+        longest_rows_html.push_str(if crate::views::locale::language() == "vi" {
+            r#"<tr><td colspan="2">Không có vấn đề đang mở.</td></tr>"#
+        } else {
+            r#"<tr><td colspan="2">No open issues.</td></tr>"#
+        });
     } else {
         for (idx, item) in summary.longest_open.iter().enumerate() {
             let row_cls = if idx % 2 == 0 {
@@ -729,19 +793,26 @@ pub fn render_summary_page_extended(
     }
     let longest_widget = format!(
         r#"<div class="widget-box widget-color-blue2">
-            <div class="widget-header"><h4 class="widget-title"><i class="fa fa-hourglass-half" aria-hidden="true"></i> Longest Open Issues</h4></div>
+            <div class="widget-header"><h4 class="widget-title"><i class="fa fa-hourglass-half" aria-hidden="true"></i> {i18n_longest_open_issues}</h4></div>
             <div class="widget-body"><div class="table-responsive">
                 <table class="data-table">
-                    <thead><tr><th>Issue</th><th class="text-right">Days Open</th></tr></thead>
+                    <thead><tr><th>{i18n_issue}</th><th class="text-right">{i18n_days_open}</th></tr></thead>
                     <tbody>{longest_rows_html}</tbody>
                 </table>
             </div></div>
-        </div>"#
+        </div>"#,
+        i18n_longest_open_issues = crate::views::locale::tr("Longest Open Issues"),
+        i18n_issue = crate::views::locale::tr("Issue"),
+        i18n_days_open = crate::views::locale::tr("Days Open"),
     );
 
     let mut active_rows_html = String::new();
     if summary.most_active.is_empty() {
-        active_rows_html.push_str(r#"<tr><td colspan="2">No active open issues.</td></tr>"#);
+        active_rows_html.push_str(if crate::views::locale::language() == "vi" {
+            r#"<tr><td colspan="2">Không có vấn đề đang mở có hoạt động.</td></tr>"#
+        } else {
+            r#"<tr><td colspan="2">No active open issues.</td></tr>"#
+        });
     } else {
         for (idx, item) in summary.most_active.iter().enumerate() {
             let row_cls = if idx % 2 == 0 {
@@ -760,14 +831,17 @@ pub fn render_summary_page_extended(
     }
     let most_active_widget = format!(
         r#"<div class="widget-box widget-color-blue2">
-            <div class="widget-header"><h4 class="widget-title"><i class="fa fa-bolt" aria-hidden="true"></i> Most Active Open Issues</h4></div>
+            <div class="widget-header"><h4 class="widget-title"><i class="fa fa-bolt" aria-hidden="true"></i> {i18n_most_active_open_issues}</h4></div>
             <div class="widget-body"><div class="table-responsive">
                 <table class="data-table">
-                    <thead><tr><th>Issue</th><th class="text-right">Updates</th></tr></thead>
+                    <thead><tr><th>{i18n_issue}</th><th class="text-right">{i18n_updates}</th></tr></thead>
                     <tbody>{active_rows_html}</tbody>
                 </table>
             </div></div>
-        </div>"#
+        </div>"#,
+        i18n_most_active_open_issues = crate::views::locale::tr("Most Active Open Issues"),
+        i18n_issue = crate::views::locale::tr("Issue"),
+        i18n_updates = crate::views::locale::tr("Updates"),
     );
 
     let mut dev_res_head = String::from("<th>Developer</th>");
@@ -779,8 +853,10 @@ pub fn render_summary_page_extended(
     let mut dev_res_body = String::new();
     if summary.dev_resolution.is_empty() {
         dev_res_body.push_str(&format!(
-            r#"<tr><td colspan="{}">No developer resolution data available.</td></tr>"#,
-            SUMMARY_RESOLUTION_CODES.len() + 3
+            r#"<tr><td colspan="{}">{i18n_no_developer_resolution_data_availa}</td></tr>"#,
+            SUMMARY_RESOLUTION_CODES.len() + 3,
+            i18n_no_developer_resolution_data_availa =
+                crate::views::locale::tr("No developer resolution data available."),
         ));
     } else {
         for (idx, row) in summary.dev_resolution.iter().enumerate() {
@@ -803,19 +879,25 @@ pub fn render_summary_page_extended(
     }
     let dev_res_widget = format!(
         r#"<div class="widget-box widget-color-blue2">
-            <div class="widget-header"><h4 class="widget-title"><i class="fa fa-th" aria-hidden="true"></i> Developer &times; Resolution Breakdown</h4></div>
+            <div class="widget-header"><h4 class="widget-title"><i class="fa fa-th" aria-hidden="true"></i> {i18n_developer_times_resolution_breakdow}</h4></div>
             <div class="widget-body"><div class="table-responsive">
                 <table class="data-table text-xs">
                     <thead><tr>{dev_res_head}</tr></thead>
                     <tbody>{dev_res_body}</tbody>
                 </table>
             </div></div>
-        </div>"#
+        </div>"#,
+        i18n_developer_times_resolution_breakdow =
+            crate::views::locale::tr("Developer &times; Resolution Breakdown"),
     );
 
     let mut rep_eff_rows = String::new();
     if summary.reporter_effectiveness.is_empty() {
-        rep_eff_rows.push_str(r#"<tr><td colspan="5">No reporter data available.</td></tr>"#);
+        rep_eff_rows.push_str(if crate::views::locale::language() == "vi" {
+            r#"<tr><td colspan="5">Không có dữ liệu người báo cáo.</td></tr>"#
+        } else {
+            r#"<tr><td colspan="5">No reporter data available.</td></tr>"#
+        });
     } else {
         for (idx, row) in summary.reporter_effectiveness.iter().enumerate() {
             let row_cls = if idx % 2 == 0 {
@@ -836,14 +918,20 @@ pub fn render_summary_page_extended(
     }
     let rep_eff_widget = format!(
         r#"<div class="widget-box widget-color-blue2">
-            <div class="widget-header"><h4 class="widget-title"><i class="fa fa-bullseye" aria-hidden="true"></i> Reporter Effectiveness</h4></div>
+            <div class="widget-header"><h4 class="widget-title"><i class="fa fa-bullseye" aria-hidden="true"></i> {i18n_reporter_effectiveness}</h4></div>
             <div class="widget-body"><div class="table-responsive">
                 <table class="data-table">
-                    <thead><tr><th>Reporter</th><th>Issues</th><th>Severity Score</th><th>False / Non-Issue</th><th>Net Score</th></tr></thead>
+                    <thead><tr><th>{i18n_reporter}</th><th>{i18n_issues}</th><th>{i18n_severity_score}</th><th>{i18n_false_non_issue}</th><th>{i18n_net_score}</th></tr></thead>
                     <tbody>{rep_eff_rows}</tbody>
                 </table>
             </div></div>
-        </div>"#
+        </div>"#,
+        i18n_reporter_effectiveness = crate::views::locale::tr("Reporter Effectiveness"),
+        i18n_reporter = crate::views::locale::tr("Reporter"),
+        i18n_issues = crate::views::locale::tr("Issues"),
+        i18n_severity_score = crate::views::locale::tr("Severity Score"),
+        i18n_false_non_issue = crate::views::locale::tr("False / Non-Issue"),
+        i18n_net_score = crate::views::locale::tr("Net Score"),
     );
 
     let status_chart_items: Vec<(String, usize, &'static str)> = summary
@@ -885,7 +973,7 @@ pub fn render_summary_page_extended(
                 <div class="table-responsive">
                     <table class="data-table" style="margin-bottom:0;">
                         <thead>
-                            <tr><th>Open</th><th>Resolved</th><th>Closed</th><th>Total</th></tr>
+                            <tr><th>{i18n_open}</th><th>{i18n_resolved}</th><th>{i18n_closed}</th><th>{i18n_total}</th></tr>
                         </thead>
                         <tbody>
                             <tr class="zebra-odd"><td>{open}</td><td>{resolved}</td><td>{closed}</td><td><strong>{total}</strong></td></tr>
@@ -931,6 +1019,10 @@ pub fn render_summary_page_extended(
         rep_slot = rep_slot,
         hnd_slot = hnd_slot,
         dev_res_slot = dev_res_slot,
+        i18n_open = crate::views::locale::tr("Open"),
+        i18n_resolved = crate::views::locale::tr("Resolved"),
+        i18n_closed = crate::views::locale::tr("Closed"),
+        i18n_total = crate::views::locale::tr("Total"),
     );
 
     render_layout("Summary", ctx, None, &content)
@@ -1191,8 +1283,10 @@ pub fn render_billing_page_extended(
     if rows_html.is_empty() {
         let colspan = if has_rate { 7 } else { 6 };
         rows_html.push_str(&format!(
-            r#"<tr><td colspan="{}">No time tracking entries recorded.</td></tr>"#,
-            colspan
+            r#"<tr><td colspan="{}">{i18n_no_time_tracking_entries_recorded}</td></tr>"#,
+            colspan,
+            i18n_no_time_tracking_entries_recorded =
+                crate::views::locale::tr("No time tracking entries recorded."),
         ));
     }
 
@@ -1224,8 +1318,9 @@ pub fn render_billing_page_extended(
     if user_rows.is_empty() {
         let colspan = if has_rate { 3 } else { 2 };
         user_rows.push_str(&format!(
-            r#"<tr><td colspan="{}">No user time recorded.</td></tr>"#,
-            colspan
+            r#"<tr><td colspan="{}">{i18n_no_user_time_recorded}</td></tr>"#,
+            colspan,
+            i18n_no_user_time_recorded = crate::views::locale::tr("No user time recorded."),
         ));
     }
 
@@ -1264,8 +1359,9 @@ pub fn render_billing_page_extended(
     if issue_rows.is_empty() {
         let colspan = if has_rate { 4 } else { 3 };
         issue_rows.push_str(&format!(
-            r#"<tr><td colspan="{}">No issue time recorded.</td></tr>"#,
-            colspan
+            r#"<tr><td colspan="{}">{i18n_no_issue_time_recorded}</td></tr>"#,
+            colspan,
+            i18n_no_issue_time_recorded = crate::views::locale::tr("No issue time recorded."),
         ));
     }
 
@@ -1294,16 +1390,16 @@ pub fn render_billing_page_extended(
 
     let content = format!(
         r#"<div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h2 class="section-title mb-0 border-none"><i class="fa fa-clock-o" aria-hidden="true"></i> Time Tracking / Billing</h2>
+            <h2 class="section-title mb-0 border-none"><i class="fa fa-clock-o" aria-hidden="true"></i> {i18n_time_tracking_billing}</h2>
             <div class="flex flex-wrap items-center gap-1.5">
-                <a href="{csv_url}" class="btn btn-white btn-round btn-sm"><i class="fa fa-download" aria-hidden="true"></i> CSV Export</a>
-                <a href="{excel_url}" class="btn btn-white btn-round btn-sm"><i class="fa fa-file-excel-o" aria-hidden="true"></i> Excel Export</a>
+                <a href="{csv_url}" class="btn btn-white btn-round btn-sm"><i class="fa fa-download" aria-hidden="true"></i> {i18n_csv_export}</a>
+                <a href="{excel_url}" class="btn btn-white btn-round btn-sm"><i class="fa fa-file-excel-o" aria-hidden="true"></i> {i18n_excel_export}</a>
             </div>
         </div>
         {warning_html}
         <div class="widget-box widget-color-blue2">
             <div class="widget-header widget-header-small">
-                <h4 class="widget-title"><i class="fa fa-filter" aria-hidden="true"></i> Billing Filters &amp; Rate</h4>
+                <h4 class="widget-title"><i class="fa fa-filter" aria-hidden="true"></i> {i18n_billing_filters_amp_rate}</h4>
                 <div class="widget-toolbar">
                     <span class="badge badge-info">Total: {hh:02}:{mm:02} ({total_mins} mins){cost_suffix}</span>
                 </div>
@@ -1312,24 +1408,24 @@ pub fn render_billing_page_extended(
                 <div class="widget-toolbox">
                     <form method="GET" action="/billing_page" class="flex flex-wrap items-end gap-3">
                         <div>
-                            <label for="billing_from" class="block text-xs font-semibold text-gray-700 mb-1">From Date</label>
+                            <label for="billing_from" class="block text-xs font-semibold text-gray-700 mb-1">{i18n_from_date}</label>
                             <input type="date" id="billing_from" name="from" value="{from}" class="text-xs">
                         </div>
                         <div>
-                            <label for="billing_to" class="block text-xs font-semibold text-gray-700 mb-1">To Date</label>
+                            <label for="billing_to" class="block text-xs font-semibold text-gray-700 mb-1">{i18n_to_date}</label>
                             <input type="date" id="billing_to" name="to" value="{to}" class="text-xs">
                         </div>
                         <div>
-                            <label for="billing_cost" class="block text-xs font-semibold text-gray-700 mb-1">Hourly Rate ($/h)</label>
+                            <label for="billing_cost" class="block text-xs font-semibold text-gray-700 mb-1">{i18n_hourly_rate_h}</label>
                             <input type="number" step="0.01" min="0" id="billing_cost" name="cost" value="{rate}" placeholder="0.00" class="!w-28 text-xs">
                         </div>
                         <label class="inline-flex items-center gap-1.5 text-xs font-semibold pb-1.5 cursor-pointer">
                             <input type="checkbox" name="include_subprojects" value="1" {sub_checked}>
-                            <span>Include Subprojects</span>
+                            <span>{i18n_include_subprojects}</span>
                         </label>
                         <div class="flex items-center gap-1.5">
-                            <button type="submit" class="btn btn-primary btn-sm"><i class="fa fa-check" aria-hidden="true"></i> Apply</button>
-                            <a href="/billing_page" class="btn btn-white btn-round btn-sm">Reset</a>
+                            <button type="submit" class="btn btn-primary btn-sm"><i class="fa fa-check" aria-hidden="true"></i> {i18n_apply}</button>
+                            <a href="/billing_page" class="btn btn-white btn-round btn-sm">{i18n_reset}</a>
                         </div>
                     </form>
                 </div>
@@ -1343,7 +1439,7 @@ pub fn render_billing_page_extended(
                 <div class="widget-body">
                     <div class="table-responsive">
                         <table class="data-table">
-                            <thead><tr><th>User</th><th>Time Spent</th>{cost_th}</tr></thead>
+                            <thead><tr><th>{i18n_user}</th><th>{i18n_time_spent}</th>{cost_th}</tr></thead>
                             <tbody>{user_rows}</tbody>
                         </table>
                     </div>
@@ -1351,12 +1447,12 @@ pub fn render_billing_page_extended(
             </div>
             <div class="widget-box widget-color-blue2">
                 <div class="widget-header">
-                    <h4 class="widget-title"><i class="fa fa-bug" aria-hidden="true"></i> Summary by Issue</h4>
+                    <h4 class="widget-title"><i class="fa fa-bug" aria-hidden="true"></i> {i18n_summary_by_issue}</h4>
                 </div>
                 <div class="widget-body">
                     <div class="table-responsive">
                         <table class="data-table">
-                            <thead><tr><th>Project</th><th>Issue</th><th>Time Spent</th>{cost_th}</tr></thead>
+                            <thead><tr><th>{i18n_project}</th><th>{i18n_issue}</th><th>{i18n_time_spent}</th>{cost_th}</tr></thead>
                             <tbody>{issue_rows}</tbody>
                         </table>
                     </div>
@@ -1370,7 +1466,7 @@ pub fn render_billing_page_extended(
             <div class="widget-body">
                 <div class="table-responsive">
                     <table class="data-table">
-                        <thead><tr><th>Date</th><th>Project</th><th>Issue</th><th>User</th><th>Duration</th>{cost_th}<th>Note</th></tr></thead>
+                        <thead><tr><th>{i18n_date}</th><th>{i18n_project}</th><th>{i18n_issue}</th><th>{i18n_user}</th><th>{i18n_duration}</th>{cost_th}<th>{i18n_note}</th></tr></thead>
                         <tbody>{rows_html}</tbody>
                     </table>
                 </div>
@@ -1392,6 +1488,24 @@ pub fn render_billing_page_extended(
         entry_count = entries.len(),
         rows_html = rows_html,
         warning_html = warning_html,
+        i18n_time_tracking_billing = crate::views::locale::tr("Time Tracking / Billing"),
+        i18n_csv_export = crate::views::locale::tr("CSV Export"),
+        i18n_excel_export = crate::views::locale::tr("Excel Export"),
+        i18n_billing_filters_amp_rate = crate::views::locale::tr("Billing Filters &amp; Rate"),
+        i18n_from_date = crate::views::locale::tr("From Date"),
+        i18n_to_date = crate::views::locale::tr("To Date"),
+        i18n_hourly_rate_h = crate::views::locale::tr("Hourly Rate ($/h)"),
+        i18n_include_subprojects = crate::views::locale::tr("Include Subprojects"),
+        i18n_apply = crate::views::locale::tr("Apply"),
+        i18n_reset = crate::views::locale::tr("Reset"),
+        i18n_user = crate::views::locale::tr("User"),
+        i18n_time_spent = crate::views::locale::tr("Time Spent"),
+        i18n_summary_by_issue = crate::views::locale::tr("Summary by Issue"),
+        i18n_project = crate::views::locale::tr("Project"),
+        i18n_issue = crate::views::locale::tr("Issue"),
+        i18n_date = crate::views::locale::tr("Date"),
+        i18n_duration = crate::views::locale::tr("Duration"),
+        i18n_note = crate::views::locale::tr("Note"),
     );
 
     render_layout("Time Tracking", ctx, None, &content)
@@ -1526,19 +1640,26 @@ pub fn render_news_page(
                 .map(|v| v.as_str())
                 .unwrap_or("public");
             let ann_badge = if n.announcement != 0 {
-                r#" <span class="badge badge-warning">Announcement</span>"#
+                if crate::views::locale::language() == "vi" {
+                    r#" <span class="badge badge-warning">Thông báo</span>"#
+                } else {
+                    r#" <span class="badge badge-warning">Announcement</span>"#
+                }
             } else {
                 ""
             };
             let toolbar = if eff >= 70 {
                 format!(
                     r#"<div class="widget-toolbar">
-                        <a href="/news_edit_page/{}" class="btn btn-white btn-round btn-sm"><i class="fa fa-pencil" aria-hidden="true"></i> Edit</a>
+                        <a href="/news_edit_page/{}" class="btn btn-white btn-round btn-sm"><i class="fa fa-pencil" aria-hidden="true"></i> {i18n_edit}</a>
                         <form method="POST" action="/news_delete/{}" class="inline-block m-0" data-confirm="Delete news item?">
-                            <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> Delete</button>
+                            <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> {i18n_delete}</button>
                         </form>
                     </div>"#,
-                    n.id, n.id
+                    n.id,
+                    n.id,
+                    i18n_edit = crate::views::locale::tr("Edit"),
+                    i18n_delete = crate::views::locale::tr("Delete"),
                 )
             } else {
                 String::new()
@@ -1566,7 +1687,7 @@ pub fn render_news_page(
         format!(
             r#"<div class="widget-box widget-color-blue2">
                 <div class="widget-header">
-                    <h4 class="widget-title"><i class="fa fa-plus-circle" aria-hidden="true"></i> Post News Item</h4>
+                    <h4 class="widget-title"><i class="fa fa-plus-circle" aria-hidden="true"></i> {i18n_post_news_item}</h4>
                 </div>
                 <div class="widget-body">
                     <form method="POST" action="/news_add">
@@ -1574,33 +1695,42 @@ pub fn render_news_page(
                         <div class="table-responsive">
                             <table class="form-table">
                                 <tr>
-                                    <td class="label-col">Headline <span class="required">*</span></td>
+                                    <td class="label-col">{i18n_headline} <span class="required">*</span></td>
                                     <td class="input-col"><input type="text" name="headline" required></td>
                                 </tr>
                                 <tr>
-                                    <td class="label-col">Body <span class="required">*</span></td>
+                                    <td class="label-col">{i18n_body} <span class="required">*</span></td>
                                     <td class="input-col"><textarea name="body" required></textarea></td>
                                 </tr>
                                 <tr>
-                                    <td class="label-col">Announcement</td>
-                                    <td class="input-col"><label><input type="checkbox" name="announcement" value="1"> Pin to top</label></td>
+                                    <td class="label-col">{i18n_announcement}</td>
+                                    <td class="input-col"><label><input type="checkbox" name="announcement" value="1"> {i18n_pin_to_top}</label></td>
                                 </tr>
                                 <tr>
-                                    <td class="label-col">View Status</td>
+                                    <td class="label-col">{i18n_view_status}</td>
                                     <td class="input-col">
                                         <select name="view_state" style="width:auto;">
-                                            <option value="10">public</option>
-                                            <option value="50">private</option>
+                                            <option value="10">{i18n_public}</option>
+                                            <option value="50">{i18n_private}</option>
                                         </select>
                                     </td>
                                 </tr>
                             </table>
                         </div>
-                        <button type="submit" class="btn btn-primary"><i class="fa fa-paper-plane" aria-hidden="true"></i> Post News</button>
+                        <button type="submit" class="btn btn-primary"><i class="fa fa-paper-plane" aria-hidden="true"></i> {i18n_post_news}</button>
                     </form>
                 </div>
             </div>"#,
-            ctx.active_project_id
+            ctx.active_project_id,
+            i18n_post_news_item = crate::views::locale::tr("Post News Item"),
+            i18n_headline = crate::views::locale::tr("Headline"),
+            i18n_body = crate::views::locale::tr("Body"),
+            i18n_announcement = crate::views::locale::tr("Announcement"),
+            i18n_pin_to_top = crate::views::locale::tr("Pin to top"),
+            i18n_view_status = crate::views::locale::tr("View Status"),
+            i18n_public = crate::views::locale::tr("public"),
+            i18n_private = crate::views::locale::tr("private"),
+            i18n_post_news = crate::views::locale::tr("Post News"),
         )
     } else {
         String::new()
@@ -1612,10 +1742,13 @@ pub fn render_news_page(
 
     let content = format!(
         r#"{}
-        <div class="section-title"><i class="fa fa-newspaper-o" aria-hidden="true"></i> Project News</div>
+        <div class="section-title"><i class="fa fa-newspaper-o" aria-hidden="true"></i> {i18n_project_news}</div>
         {}
         {}"#,
-        err_banner, list_html, add_form_html
+        err_banner,
+        list_html,
+        add_form_html,
+        i18n_project_news = crate::views::locale::tr("Project News"),
     );
 
     render_layout("News", ctx, msg, &content)
@@ -1661,7 +1794,7 @@ pub fn render_manage_email_queue_page_with_transport(
                 <td class="whitespace-nowrap">{}</td>
                 <td>
                     <form method="POST" action="/manage_email_delete/{}" class="inline-block m-0" data-confirm="Delete queued email?">
-                        <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> Delete</button>
+                        <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> {i18n_delete}</button>
                     </form>
                 </td>
             </tr>"#,
@@ -1672,23 +1805,29 @@ pub fn render_manage_email_queue_page_with_transport(
             html_escape(&e.body),
             format_timestamp(e.submitted),
             e.email_id
-        ));
+        ,
+        i18n_delete = crate::views::locale::tr("Delete"),
+));
     }
     if rows_html.is_empty() {
-        rows_html.push_str(r#"<tr><td colspan="6">Email queue is empty.</td></tr>"#);
+        rows_html.push_str(if crate::views::locale::language() == "vi" {
+            r#"<tr><td colspan="6">Không có email chờ gửi.</td></tr>"#
+        } else {
+            r#"<tr><td colspan="6">Email queue is empty.</td></tr>"#
+        });
     }
 
     let content = format!(
         r#"{err_banner}
         <div class="widget-box widget-color-blue2 mb-4">
             <div class="widget-header">
-                <h4 class="widget-title"><i class="fa fa-server" aria-hidden="true"></i> Active Mail Transport</h4>
+                <h4 class="widget-title"><i class="fa fa-server" aria-hidden="true"></i> {i18n_active_mail_transport}</h4>
             </div>
             <div class="widget-body flex flex-wrap items-center justify-between gap-3">
-                <div><strong>Transport:</strong> <span class="badge badge-info">{transport}</span></div>
+                <div><strong>{i18n_transport}</strong> <span class="badge badge-info">{transport}</span></div>
                 <form method="POST" action="/manage_email_test" class="flex flex-wrap gap-2 items-center m-0">
                     <input type="email" name="to_email" value="{admin_email}" placeholder="Recipient email" class="!w-56">
-                    <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-paper-plane-o" aria-hidden="true"></i> Send Test Email</button>
+                    <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-paper-plane-o" aria-hidden="true"></i> {i18n_send_test_email}</button>
                 </form>
             </div>
         </div>
@@ -1696,6 +1835,9 @@ pub fn render_manage_email_queue_page_with_transport(
         err_banner = err_banner,
         transport = html_escape(transport_status),
         admin_email = html_escape(&ctx.user.email),
+        i18n_active_mail_transport = crate::views::locale::tr("Active Mail Transport"),
+        i18n_transport = crate::views::locale::tr("Transport:"),
+        i18n_send_test_email = crate::views::locale::tr("Send Test Email"),
     );
     let mut content = content;
     content.push_str(&format!(
@@ -1704,7 +1846,7 @@ pub fn render_manage_email_queue_page_with_transport(
                 <h4 class="widget-title"><i class="fa fa-envelope-o" aria-hidden="true"></i> Email Notification Queue ({})</h4>
                 <div class="widget-toolbar">
                     <form method="POST" action="/manage_email_queue_flush" class="inline-block m-0">
-                        <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-paper-plane" aria-hidden="true"></i> Send / Flush Queue</button>
+                        <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-paper-plane" aria-hidden="true"></i> {i18n_send_flush_queue}</button>
                     </form>
                 </div>
             </div>
@@ -1714,11 +1856,11 @@ pub fn render_manage_email_queue_page_with_transport(
                         <thead>
                             <tr>
                                 <th>ID</th>
-                                <th>Recipient</th>
-                                <th>Subject</th>
-                                <th>Body</th>
-                                <th>Submitted</th>
-                                <th>Actions</th>
+                                <th>{i18n_recipient}</th>
+                                <th>{i18n_subject}</th>
+                                <th>{i18n_body}</th>
+                                <th>{i18n_submitted}</th>
+                                <th>{i18n_actions}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -1730,7 +1872,14 @@ pub fn render_manage_email_queue_page_with_transport(
         </div>"#,
         emails.len(),
         rows_html
-    ));
+    ,
+        i18n_send_flush_queue = crate::views::locale::tr("Send / Flush Queue"),
+        i18n_recipient = crate::views::locale::tr("Recipient"),
+        i18n_subject = crate::views::locale::tr("Subject"),
+        i18n_body = crate::views::locale::tr("Body"),
+        i18n_submitted = crate::views::locale::tr("Submitted"),
+        i18n_actions = crate::views::locale::tr("Actions"),
+));
 
     render_layout("Email Queue", ctx, msg, &content)
 }
@@ -1765,38 +1914,38 @@ pub fn render_news_edit_page(
         r#"{err_banner}
         <div class="widget-box widget-color-blue2">
             <div class="widget-header">
-                <h4 class="widget-title"><i class="fa fa-pencil" aria-hidden="true"></i> Edit News Item</h4>
+                <h4 class="widget-title"><i class="fa fa-pencil" aria-hidden="true"></i> {i18n_edit_news_item}</h4>
             </div>
             <div class="widget-body">
                 <form method="POST" action="/news_update/{id}">
                     <div class="table-responsive">
                         <table class="form-table">
                             <tr>
-                                <td class="label-col">Headline <span class="required">*</span></td>
+                                <td class="label-col">{i18n_headline} <span class="required">*</span></td>
                                 <td class="input-col"><input type="text" name="headline" value="{headline}" required style="width:100%; max-width:500px;"></td>
                             </tr>
                             <tr>
-                                <td class="label-col">Body <span class="required">*</span></td>
+                                <td class="label-col">{i18n_body} <span class="required">*</span></td>
                                 <td class="input-col"><textarea name="body" required style="width:100%; max-width:600px; height:140px;">{body}</textarea></td>
                             </tr>
                             <tr>
-                                <td class="label-col">Announcement</td>
-                                <td class="input-col"><label style="cursor:pointer;"><input type="checkbox" name="announcement" value="1" {ann_checked}> Pin to top</label></td>
+                                <td class="label-col">{i18n_announcement}</td>
+                                <td class="input-col"><label style="cursor:pointer;"><input type="checkbox" name="announcement" value="1" {ann_checked}> {i18n_pin_to_top}</label></td>
                             </tr>
                             <tr>
-                                <td class="label-col">View Status</td>
+                                <td class="label-col">{i18n_view_status}</td>
                                 <td class="input-col">
                                     <select name="view_state" style="width:auto;">
-                                        <option value="10" {public_selected}>public</option>
-                                        <option value="50" {private_selected}>private</option>
+                                        <option value="10" {public_selected}>{i18n_public}</option>
+                                        <option value="50" {private_selected}>{i18n_private}</option>
                                     </select>
                                 </td>
                             </tr>
                         </table>
                     </div>
                     <div class="mt-3.5 flex gap-2">
-                        <button type="submit" class="btn btn-primary"><i class="fa fa-save" aria-hidden="true"></i> Update News</button>
-                        <a href="/news_page" class="btn btn-secondary">Cancel</a>
+                        <button type="submit" class="btn btn-primary"><i class="fa fa-save" aria-hidden="true"></i> {i18n_update_news}</button>
+                        <a href="/news_page" class="btn btn-secondary">{i18n_cancel}</a>
                     </div>
                 </form>
             </div>
@@ -1808,6 +1957,16 @@ pub fn render_news_edit_page(
         ann_checked = ann_checked,
         public_selected = public_selected,
         private_selected = private_selected,
+        i18n_edit_news_item = crate::views::locale::tr("Edit News Item"),
+        i18n_headline = crate::views::locale::tr("Headline"),
+        i18n_body = crate::views::locale::tr("Body"),
+        i18n_announcement = crate::views::locale::tr("Announcement"),
+        i18n_pin_to_top = crate::views::locale::tr("Pin to top"),
+        i18n_view_status = crate::views::locale::tr("View Status"),
+        i18n_public = crate::views::locale::tr("public"),
+        i18n_private = crate::views::locale::tr("private"),
+        i18n_update_news = crate::views::locale::tr("Update News"),
+        i18n_cancel = crate::views::locale::tr("Cancel"),
     );
 
     render_layout("Edit News", ctx, msg, &content)

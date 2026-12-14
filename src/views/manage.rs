@@ -121,9 +121,27 @@ pub fn render_manage_overview_page_extended(
             "zebra-even"
         };
         let badge = match c.status {
-            SystemCheckStatus::Pass => r#"<span class="badge badge-success">PASS</span>"#,
-            SystemCheckStatus::Warn => r#"<span class="badge badge-warning">WARN</span>"#,
-            SystemCheckStatus::Fail => r#"<span class="badge badge-danger">FAIL</span>"#,
+            SystemCheckStatus::Pass => {
+                if crate::views::locale::language() == "vi" {
+                    r#"<span class="badge badge-success">ĐẠT</span>"#
+                } else {
+                    r#"<span class="badge badge-success">PASS</span>"#
+                }
+            }
+            SystemCheckStatus::Warn => {
+                if crate::views::locale::language() == "vi" {
+                    r#"<span class="badge badge-warning">CẢNH BÁO</span>"#
+                } else {
+                    r#"<span class="badge badge-warning">WARN</span>"#
+                }
+            }
+            SystemCheckStatus::Fail => {
+                if crate::views::locale::language() == "vi" {
+                    r#"<span class="badge badge-danger">LỖI</span>"#
+                } else {
+                    r#"<span class="badge badge-danger">FAIL</span>"#
+                }
+            }
         };
         check_rows.push_str(&format!(
             r#"<tr class="{}"><td class="label-col">{}</td><td class="input-col">{} <span class="text-xs text-gray-600 ml-1">{}</span></td></tr>"#,
@@ -140,41 +158,49 @@ pub fn render_manage_overview_page_extended(
         ""
     };
     let maint_badge = if runtime.maintenance_mode {
-        r#"<span class="badge badge-danger">ENABLED (503 Active)</span>"#
+        if crate::views::locale::language() == "vi" {
+            r#"<span class="badge badge-danger">ĐANG BẬT (503)</span>"#
+        } else {
+            r#"<span class="badge badge-danger">ENABLED (503 Active)</span>"#
+        }
     } else {
-        r#"<span class="badge badge-success">Disabled (Online)</span>"#
+        if crate::views::locale::language() == "vi" {
+            r#"<span class="badge badge-success">Đã tắt (trực tuyến)</span>"#
+        } else {
+            r#"<span class="badge badge-success">Disabled (Online)</span>"#
+        }
     };
 
     let content = format!(
         r#"{}{}
-        <div class="section-title"><i class="fa fa-info-circle" aria-hidden="true"></i> Site Information</div>
+        <div class="section-title"><i class="fa fa-info-circle" aria-hidden="true"></i> {i18n_site_information}</div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div class="widget-box widget-color-blue2">
                 <div class="widget-header">
-                    <h4 class="widget-title"><i class="fa fa-server" aria-hidden="true"></i> Application &amp; Database Summary</h4>
+                    <h4 class="widget-title"><i class="fa fa-server" aria-hidden="true"></i> {i18n_application_amp_database_summary}</h4>
                 </div>
                 <div class="widget-body">
                     <div class="table-responsive">
                         <table class="form-table">
-                            <tr><td class="label-col">rust-mantis-bt Version</td><td class="input-col"><strong>{}</strong></td></tr>
-                            <tr><td class="label-col">Database Engine</td><td class="input-col">SQLite ({}, {} bytes)</td></tr>
-                            <tr><td class="label-col">Projects</td><td class="input-col">{}</td></tr>
-                            <tr><td class="label-col">Users</td><td class="input-col">{}</td></tr>
-                            <tr><td class="label-col">Issues</td><td class="input-col">{}</td></tr>
-                            <tr><td class="label-col">Bugnotes</td><td class="input-col">{}</td></tr>
-                            <tr><td class="label-col">Bug Attachments</td><td class="input-col">{}</td></tr>
-                            <tr><td class="label-col">Project Docs</td><td class="input-col">{}</td></tr>
-                            <tr><td class="label-col">Revisions</td><td class="input-col">{}</td></tr>
-                            <tr><td class="label-col">Auth Tokens</td><td class="input-col">{}</td></tr>
-                            <tr><td class="label-col">Registered Plugins</td><td class="input-col">{}</td></tr>
-                            <tr><td class="label-col">Pending Email Queue</td><td class="input-col">{}</td></tr>
+                            <tr><td class="label-col">{i18n_rust_mantis_bt_version}</td><td class="input-col"><strong>{}</strong></td></tr>
+                            <tr><td class="label-col">{i18n_database_engine}</td><td class="input-col">SQLite ({}, {} bytes)</td></tr>
+                            <tr><td class="label-col">{i18n_projects}</td><td class="input-col">{}</td></tr>
+                            <tr><td class="label-col">{i18n_users}</td><td class="input-col">{}</td></tr>
+                            <tr><td class="label-col">{i18n_issues}</td><td class="input-col">{}</td></tr>
+                            <tr><td class="label-col">{i18n_bugnotes}</td><td class="input-col">{}</td></tr>
+                            <tr><td class="label-col">{i18n_bug_attachments}</td><td class="input-col">{}</td></tr>
+                            <tr><td class="label-col">{i18n_project_docs}</td><td class="input-col">{}</td></tr>
+                            <tr><td class="label-col">{i18n_revisions}</td><td class="input-col">{}</td></tr>
+                            <tr><td class="label-col">{i18n_auth_tokens}</td><td class="input-col">{}</td></tr>
+                            <tr><td class="label-col">{i18n_registered_plugins}</td><td class="input-col">{}</td></tr>
+                            <tr><td class="label-col">{i18n_pending_email_queue}</td><td class="input-col">{}</td></tr>
                         </table>
                     </div>
                 </div>
             </div>
             <div class="widget-box widget-color-blue2">
                 <div class="widget-header">
-                    <h4 class="widget-title"><i class="fa fa-sliders" aria-hidden="true"></i> Runtime Configuration Status</h4>
+                    <h4 class="widget-title"><i class="fa fa-sliders" aria-hidden="true"></i> {i18n_runtime_configuration_status}</h4>
                 </div>
                 <div class="widget-body">
                     <div class="table-responsive">
@@ -188,7 +214,7 @@ pub fn render_manage_overview_page_extended(
 
         <div class="widget-box widget-color-blue2 mt-4">
             <div class="widget-header">
-                <h4 class="widget-title"><i class="fa fa-stethoscope" aria-hidden="true"></i> System Health &amp; Security Checks</h4>
+                <h4 class="widget-title"><i class="fa fa-stethoscope" aria-hidden="true"></i> {i18n_system_health_amp_security_checks}</h4>
             </div>
             <div class="widget-body">
                 <div class="table-responsive">
@@ -202,16 +228,16 @@ pub fn render_manage_overview_page_extended(
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
             <div class="widget-box widget-color-blue2">
                 <div class="widget-header">
-                    <h4 class="widget-title"><i class="fa fa-exchange" aria-hidden="true"></i> Attachment Storage Migration</h4>
+                    <h4 class="widget-title"><i class="fa fa-exchange" aria-hidden="true"></i> {i18n_attachment_storage_migration}</h4>
                 </div>
                 <div class="widget-body">
-                    <p class="text-xs text-gray-600 mb-3">Migrate bug attachments and project documentation between SQLite BLOBs and <code>MANTIS_UPLOAD_DIR</code>.</p>
+                    <p class="text-xs text-gray-600 mb-3">{i18n_migrate_bug_attachments_and_project} <code>MANTIS_UPLOAD_DIR</code>.</p>
                     <form method="POST" action="/manage_attachments_migrate" class="flex flex-wrap gap-2 items-center">
                         <select name="direction" class="!w-auto">
-                            <option value="db_to_disk">Database &rarr; Disk</option>
-                            <option value="disk_to_db">Disk &rarr; Database</option>
+                            <option value="db_to_disk">{i18n_database_rarr_disk}</option>
+                            <option value="disk_to_db">{i18n_disk_rarr_database}</option>
                         </select>
-                        <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-play" aria-hidden="true"></i> Run Migration</button>
+                        <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-play" aria-hidden="true"></i> {i18n_run_migration}</button>
                     </form>
                 </div>
             </div>
@@ -224,14 +250,14 @@ pub fn render_manage_overview_page_extended(
                     <form method="POST" action="/manage_maintenance_toggle">
                         <div class="mb-2">
                             <label class="inline-flex items-center gap-2 text-xs font-bold">
-                                <input type="checkbox" name="enabled" value="1"{}> Enable Maintenance Mode (503 for non-admins)
+                                <input type="checkbox" name="enabled" value="1"{}> {i18n_enable_maintenance_mode_503_for_non}
                             </label>
                         </div>
                         <div class="mb-3">
-                            <label for="maintenance_message" class="block text-xs font-bold mb-1">Maintenance Message</label>
+                            <label for="maintenance_message" class="block text-xs font-bold mb-1">{i18n_maintenance_message}</label>
                             <input type="text" id="maintenance_message" name="message" value="{}" class="w-full">
                         </div>
-                        <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-save" aria-hidden="true"></i> Save Maintenance Settings</button>
+                        <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-save" aria-hidden="true"></i> {i18n_save_maintenance_settings}</button>
                     </form>
                 </div>
             </div>
@@ -256,6 +282,37 @@ pub fn render_manage_overview_page_extended(
         maint_badge,
         maint_checked,
         html_escape(&runtime.maintenance_message),
+        i18n_site_information = crate::views::locale::tr("Site Information"),
+        i18n_application_amp_database_summary =
+            crate::views::locale::tr("Application &amp; Database Summary"),
+        i18n_rust_mantis_bt_version = crate::views::locale::tr("rust-mantis-bt Version"),
+        i18n_database_engine = crate::views::locale::tr("Database Engine"),
+        i18n_projects = crate::views::locale::tr("Projects"),
+        i18n_users = crate::views::locale::tr("Users"),
+        i18n_issues = crate::views::locale::tr("Issues"),
+        i18n_bugnotes = crate::views::locale::tr("Bugnotes"),
+        i18n_bug_attachments = crate::views::locale::tr("Bug Attachments"),
+        i18n_project_docs = crate::views::locale::tr("Project Docs"),
+        i18n_revisions = crate::views::locale::tr("Revisions"),
+        i18n_auth_tokens = crate::views::locale::tr("Auth Tokens"),
+        i18n_registered_plugins = crate::views::locale::tr("Registered Plugins"),
+        i18n_pending_email_queue = crate::views::locale::tr("Pending Email Queue"),
+        i18n_runtime_configuration_status =
+            crate::views::locale::tr("Runtime Configuration Status"),
+        i18n_system_health_amp_security_checks =
+            crate::views::locale::tr("System Health &amp; Security Checks"),
+        i18n_attachment_storage_migration =
+            crate::views::locale::tr("Attachment Storage Migration"),
+        i18n_migrate_bug_attachments_and_project = crate::views::locale::tr(
+            "Migrate bug attachments and project documentation between SQLite BLOBs and"
+        ),
+        i18n_database_rarr_disk = crate::views::locale::tr("Database &rarr; Disk"),
+        i18n_disk_rarr_database = crate::views::locale::tr("Disk &rarr; Database"),
+        i18n_run_migration = crate::views::locale::tr("Run Migration"),
+        i18n_enable_maintenance_mode_503_for_non =
+            crate::views::locale::tr("Enable Maintenance Mode (503 for non-admins)"),
+        i18n_maintenance_message = crate::views::locale::tr("Maintenance Message"),
+        i18n_save_maintenance_settings = crate::views::locale::tr("Save Maintenance Settings"),
     );
 
     layout::render_layout("Manage Overview", ctx, None, &content)

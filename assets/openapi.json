@@ -1,0 +1,3592 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "rust-mantis-bt REST API",
+    "version": "1.0.0"
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/rest/users/me": {
+      "get": {
+        "operationId": "get_users_me",
+        "summary": "Users me",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      }
+    },
+    "/api/rest/projects": {
+      "get": {
+        "operationId": "get_projects",
+        "summary": "List projects",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_projects",
+        "summary": "Create project",
+        "parameters": [],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestCreateProjectPayload"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/projects/{id}": {
+      "get": {
+        "operationId": "get_projects_id",
+        "summary": "Get project",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patch_projects_id",
+        "summary": "Update project",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestUpdateProjectPayload"
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_projects_id",
+        "summary": "Update project",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestUpdateProjectPayload"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_projects_id",
+        "summary": "Delete project",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        }
+      }
+    },
+    "/api/rest/issues": {
+      "get": {
+        "operationId": "get_issues",
+        "summary": "List issues",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "filter_id",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "select",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_issues",
+        "summary": "Create issue",
+        "parameters": [],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestCreateIssuePayload"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/issues/{id}": {
+      "get": {
+        "operationId": "get_issues_id",
+        "summary": "Get issue",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "select",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patch_issues_id",
+        "summary": "Update issue",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestPatchIssuePayload"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_issues_id",
+        "summary": "Delete issue",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        }
+      }
+    },
+    "/api/rest/issues/{id}/notes": {
+      "get": {
+        "operationId": "get_issues_id_notes",
+        "summary": "List issue notes",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_issues_id_notes",
+        "summary": "Add issue note",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestAddNotePayload"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/issues/{id}/notes/{note_id}": {
+      "delete": {
+        "operationId": "delete_issues_id_notes_note_id",
+        "summary": "Delete issue note",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patch_issues_id_notes_note_id",
+        "summary": "Update issue note",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestPatchNotePayload"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/issues/{id}/files": {
+      "get": {
+        "operationId": "get_issues_id_files",
+        "summary": "List issue files",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_issues_id_files",
+        "summary": "Add issue files",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/JsonFileInput"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "files": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/JsonFileInput"
+                        }
+                      }
+                    },
+                    "required": [
+                      "files"
+                    ]
+                  }
+                ]
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/issues/{id}/files/{file_id}": {
+      "get": {
+        "operationId": "get_issues_id_files_file_id",
+        "summary": "Get issue file",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "encoding",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_issues_id_files_file_id",
+        "summary": "Delete issue file",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        }
+      }
+    },
+    "/api/rest/issues/{id}/tags": {
+      "get": {
+        "operationId": "get_issues_id_tags",
+        "summary": "List issue tags",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_issues_id_tags",
+        "summary": "Attach issue tags",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/IdNameRef"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "tags"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/issues/{id}/tags/{tag_id}": {
+      "delete": {
+        "operationId": "delete_issues_id_tags_tag_id",
+        "summary": "Detach issue tag",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "name": "tag_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        }
+      }
+    },
+    "/api/rest/issues/{id}/monitors": {
+      "get": {
+        "operationId": "get_issues_id_monitors",
+        "summary": "List issue monitors",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_issues_id_monitors",
+        "summary": "Add issue monitors",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "users": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/IdNameRef"
+                    }
+                  }
+                },
+                "required": [
+                  "users"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/issues/{id}/monitors/{user_id}": {
+      "delete": {
+        "operationId": "delete_issues_id_monitors_user_id",
+        "summary": "Remove issue monitor user",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        }
+      }
+    },
+    "/api/rest/issues/{id}/relationships": {
+      "get": {
+        "operationId": "get_issues_id_relationships",
+        "summary": "List issue relationships",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_issues_id_relationships",
+        "summary": "Add issue relationship",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestAddRelationshipPayload"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/issues/{id}/relationships/{rel_id}": {
+      "delete": {
+        "operationId": "delete_issues_id_relationships_rel_id",
+        "summary": "Delete issue relationship",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "name": "rel_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        }
+      }
+    },
+    "/api/rest/projects/{id}/versions": {
+      "get": {
+        "operationId": "get_projects_id_versions",
+        "summary": "List project versions",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "released",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "obsolete",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_projects_id_versions",
+        "summary": "Create project version",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestCreateVersionPayload"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/projects/{id}/versions/{version_id}": {
+      "get": {
+        "operationId": "get_projects_id_versions_version_id",
+        "summary": "Get project version",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patch_projects_id_versions_version_id",
+        "summary": "Update project version",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestUpdateVersionPayload"
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_projects_id_versions_version_id",
+        "summary": "Update project version",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestUpdateVersionPayload"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_projects_id_versions_version_id",
+        "summary": "Delete project version",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        }
+      }
+    },
+    "/api/rest/projects/{id}/subprojects": {
+      "get": {
+        "operationId": "get_projects_id_subprojects",
+        "summary": "List subprojects",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_projects_id_subprojects",
+        "summary": "Add subproject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestAddSubprojectPayload"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/projects/{id}/subprojects/{subproject_id}": {
+      "patch": {
+        "operationId": "patch_projects_id_subprojects_subproject_id",
+        "summary": "Update subproject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "name": "subproject_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestUpdateSubprojectPayload"
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_projects_id_subprojects_subproject_id",
+        "summary": "Update subproject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "name": "subproject_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestUpdateSubprojectPayload"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_projects_id_subprojects_subproject_id",
+        "summary": "Remove subproject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "name": "subproject_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        }
+      }
+    },
+    "/api/rest/projects/{id}/users": {
+      "get": {
+        "operationId": "get_projects_id_users",
+        "summary": "List project users",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_inherited",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "all",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "access_level",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_projects_id_users",
+        "summary": "Upsert project user",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestUpsertProjectUserPayload"
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_projects_id_users",
+        "summary": "Upsert project user",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestUpsertProjectUserPayload"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/projects/{id}/users/{user_id}": {
+      "put": {
+        "operationId": "put_projects_id_users_user_id",
+        "summary": "Upsert project user by id",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestUpdateProjectUserAccessPayload"
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patch_projects_id_users_user_id",
+        "summary": "Upsert project user by id",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestUpdateProjectUserAccessPayload"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_projects_id_users_user_id",
+        "summary": "Remove project user",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        }
+      }
+    },
+    "/api/rest/projects/{id}/handlers": {
+      "get": {
+        "operationId": "get_projects_id_handlers",
+        "summary": "List project handlers",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      }
+    },
+    "/api/rest/users": {
+      "get": {
+        "operationId": "get_users",
+        "summary": "List users",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "enabled",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "prefix",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_users",
+        "summary": "Create user",
+        "parameters": [],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestCreateUserPayload"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/users/reset": {
+      "post": {
+        "operationId": "post_users_reset",
+        "summary": "Reset user self or lookup",
+        "parameters": [],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestResetUserPayload"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/users/tokens": {
+      "get": {
+        "operationId": "get_users_tokens",
+        "summary": "List my tokens",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_users_tokens",
+        "summary": "Create my token",
+        "parameters": [],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestCreateTokenPayload"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/users/tokens/{token_id}": {
+      "delete": {
+        "operationId": "delete_users_tokens_token_id",
+        "summary": "Revoke my token",
+        "parameters": [
+          {
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        }
+      }
+    },
+    "/api/rest/users/me/tokens": {
+      "get": {
+        "operationId": "get_users_me_tokens",
+        "summary": "List my tokens",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_users_me_tokens",
+        "summary": "Create my token",
+        "parameters": [],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestCreateTokenPayload"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/users/me/token": {
+      "post": {
+        "operationId": "post_users_me_token",
+        "summary": "Create my token",
+        "parameters": [],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestCreateTokenPayload"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/users/me/tokens/{token_id}": {
+      "delete": {
+        "operationId": "delete_users_me_tokens_token_id",
+        "summary": "Revoke my token",
+        "parameters": [
+          {
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        }
+      }
+    },
+    "/api/rest/users/{id}": {
+      "get": {
+        "operationId": "get_users_id",
+        "summary": "Get user",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patch_users_id",
+        "summary": "Update user",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestUpdateUserPayload"
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_users_id",
+        "summary": "Update user",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestUpdateUserPayload"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_users_id",
+        "summary": "Delete user",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        }
+      }
+    },
+    "/api/rest/users/{id}/reset": {
+      "put": {
+        "operationId": "put_users_id_reset",
+        "summary": "Reset user password",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestResetUserPayload"
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_users_id_reset",
+        "summary": "Reset user password",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestResetUserPayload"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/users/{id}/tokens": {
+      "get": {
+        "operationId": "get_users_id_tokens",
+        "summary": "List user tokens",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_users_id_tokens",
+        "summary": "Create user token",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestCreateTokenPayload"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/users/{id}/token": {
+      "post": {
+        "operationId": "post_users_id_token",
+        "summary": "Create user token",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestCreateTokenPayload"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/users/{id}/tokens/{token_id}": {
+      "delete": {
+        "operationId": "delete_users_id_tokens_token_id",
+        "summary": "Revoke user token",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          },
+          {
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        }
+      }
+    },
+    "/api/rest/filters": {
+      "get": {
+        "operationId": "get_filters",
+        "summary": "List filters",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_filters",
+        "summary": "Create filter",
+        "parameters": [],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestCreateFilterPayload"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rest/filters/{id}": {
+      "get": {
+        "operationId": "get_filters_id",
+        "summary": "Get filter",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patch_filters_id",
+        "summary": "Update filter",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestUpdateFilterPayload"
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_filters_id",
+        "summary": "Update filter",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestUpdateFilterPayload"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_filters_id",
+        "summary": "Delete filter",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        }
+      }
+    },
+    "/api/rest/config": {
+      "get": {
+        "operationId": "get_config",
+        "summary": "List configs",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_config",
+        "summary": "Set config",
+        "parameters": [],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestSetConfigPayload"
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_config",
+        "summary": "Set config",
+        "parameters": [],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestSetConfigPayload"
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patch_config",
+        "summary": "Set config",
+        "parameters": [],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestSetConfigPayload"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_config",
+        "summary": "Delete config query",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "config_id",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "user_id",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "effective",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        }
+      }
+    },
+    "/api/rest/config/{config_id}": {
+      "get": {
+        "operationId": "get_config_config_id",
+        "summary": "Get config",
+        "parameters": [
+          {
+            "name": "config_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "config_id",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "user_id",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "effective",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          },
+          "304": {
+            "description": "Unchanged JSON representation"
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_config_config_id",
+        "summary": "Set config by id",
+        "parameters": [
+          {
+            "name": "config_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestSetConfigPayload"
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patch_config_config_id",
+        "summary": "Set config by id",
+        "parameters": [
+          {
+            "name": "config_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestSetConfigPayload"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_config_config_id",
+        "summary": "Delete config by id",
+        "parameters": [
+          {
+            "name": "config_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          },
+          {
+            "in": "query",
+            "name": "config_id",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "user_id",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "effective",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "2XX": {
+            "description": "Success"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "RestAddNotePayload": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "view_state": {
+            "$ref": "#/components/schemas/IdNameRef"
+          },
+          "time_tracking": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "RestAddRelationshipPayload": {
+        "type": "object",
+        "properties": {
+          "issue": {
+            "$ref": "#/components/schemas/IdNameRef"
+          },
+          "rel_type": {
+            "$ref": "#/components/schemas/IdNameRef"
+          }
+        },
+        "required": [
+          "issue",
+          "rel_type"
+        ]
+      },
+      "RestAddSubprojectPayload": {
+        "type": "object",
+        "properties": {
+          "project": {},
+          "project_id": {
+            "type": "integer"
+          },
+          "child_id": {
+            "type": "integer"
+          },
+          "inherit_parent": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RestCreateFilterPayload": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "integer"
+          },
+          "project": {},
+          "is_public": {
+            "type": "boolean"
+          },
+          "filter": {}
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "RestCreateIssuePayload": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "steps_to_reproduce": {
+            "type": "string"
+          },
+          "additional_information": {
+            "type": "string"
+          },
+          "project": {
+            "$ref": "#/components/schemas/IdNameRef"
+          },
+          "category": {
+            "$ref": "#/components/schemas/IdNameRef"
+          },
+          "handler": {
+            "$ref": "#/components/schemas/IdNameRef"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/IdNameRef"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/IdNameRef"
+          },
+          "reproducibility": {
+            "$ref": "#/components/schemas/IdNameRef"
+          },
+          "view_state": {
+            "$ref": "#/components/schemas/IdNameRef"
+          },
+          "version": {
+            "type": "string"
+          },
+          "target_version": {
+            "type": "string"
+          },
+          "os": {
+            "type": "string"
+          },
+          "os_build": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "build": {
+            "type": "string"
+          },
+          "due_date": {
+            "type": "integer"
+          },
+          "sticky": {
+            "type": "boolean"
+          },
+          "custom_fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RestCustomFieldInput"
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/IdNameRef"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JsonFileInput"
+            }
+          }
+        },
+        "required": [
+          "summary",
+          "project"
+        ]
+      },
+      "RestCreateProjectPayload": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "status": {},
+          "view_state": {},
+          "enabled": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "inherit_global": {
+            "type": "boolean"
+          },
+          "access_min": {}
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "RestCreateTokenPayload": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "RestCreateUserPayload": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "real_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "access_level": {},
+          "enabled": {
+            "type": "boolean"
+          },
+          "protected": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "RestCreateVersionPayload": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "released": {
+            "type": "boolean"
+          },
+          "obsolete": {
+            "type": "boolean"
+          },
+          "timestamp": {}
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "RestPatchIssuePayload": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "steps_to_reproduce": {
+            "type": "string"
+          },
+          "additional_information": {
+            "type": "string"
+          },
+          "category": {
+            "$ref": "#/components/schemas/IdNameRef"
+          },
+          "status": {
+            "$ref": "#/components/schemas/IdNameRef"
+          },
+          "resolution": {
+            "$ref": "#/components/schemas/IdNameRef"
+          },
+          "handler": {
+            "$ref": "#/components/schemas/IdNameRef"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/IdNameRef"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/IdNameRef"
+          },
+          "reproducibility": {
+            "$ref": "#/components/schemas/IdNameRef"
+          },
+          "view_state": {
+            "$ref": "#/components/schemas/IdNameRef"
+          },
+          "version": {
+            "type": "string"
+          },
+          "target_version": {
+            "type": "string"
+          },
+          "fixed_in_version": {
+            "type": "string"
+          },
+          "os": {
+            "type": "string"
+          },
+          "os_build": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "build": {
+            "type": "string"
+          },
+          "due_date": {
+            "type": "integer"
+          },
+          "sticky": {
+            "type": "boolean"
+          },
+          "updated_at": {
+            "type": "integer"
+          },
+          "custom_fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RestCustomFieldInput"
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/IdNameRef"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "RestPatchNotePayload": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "view_state": {
+            "$ref": "#/components/schemas/IdNameRef"
+          }
+        }
+      },
+      "RestResetUserPayload": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "identifier": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          }
+        }
+      },
+      "RestSetConfigPayload": {
+        "type": "object",
+        "properties": {
+          "config_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "integer"
+          },
+          "user_id": {
+            "type": "integer"
+          },
+          "config_type": {},
+          "access_reqd": {},
+          "value": {}
+        },
+        "required": [
+          "value"
+        ]
+      },
+      "RestUpdateFilterPayload": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "integer"
+          },
+          "project": {},
+          "is_public": {
+            "type": "boolean"
+          },
+          "filter": {}
+        }
+      },
+      "RestUpdateProjectPayload": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "status": {},
+          "view_state": {},
+          "enabled": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "inherit_global": {
+            "type": "boolean"
+          },
+          "access_min": {}
+        }
+      },
+      "RestUpdateProjectUserAccessPayload": {
+        "type": "object",
+        "properties": {
+          "access_level": {}
+        },
+        "required": [
+          "access_level"
+        ]
+      },
+      "RestUpdateSubprojectPayload": {
+        "type": "object",
+        "properties": {
+          "inherit_parent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "inherit_parent"
+        ]
+      },
+      "RestUpdateUserPayload": {
+        "type": "object",
+        "properties": {
+          "real_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "access_level": {},
+          "enabled": {
+            "type": "boolean"
+          },
+          "protected": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RestUpdateVersionPayload": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "released": {
+            "type": "boolean"
+          },
+          "obsolete": {
+            "type": "boolean"
+          },
+          "timestamp": {}
+        }
+      },
+      "RestUpsertProjectUserPayload": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "integer"
+          },
+          "username": {
+            "type": "string"
+          },
+          "user": {},
+          "access_level": {}
+        },
+        "required": [
+          "access_level"
+        ]
+      },
+      "IdNameRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "RestCustomFieldInput": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "$ref": "#/components/schemas/IdNameRef"
+          },
+          "value": {}
+        },
+        "required": [
+          "field",
+          "value"
+        ]
+      },
+      "JsonFileInput": {
+        "type": "object",
+        "required": [
+          "name",
+          "content"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string",
+            "format": "byte"
+          },
+          "content_type": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

@@ -509,6 +509,10 @@ where
             }
         }
 
+        if crate::views::locale::ZONE.try_with(|_| ()).is_ok() {
+            let pref = db.get_effective_user_pref(user.id, active_project_id);
+            crate::views::locale::set_zone(&pref.timezone);
+        }
         let visible_projects = db.list_visible_projects(&user).unwrap_or_default();
         let is_real_admin =
             user.access_level >= crate::models::ACCESS_ADMINISTRATOR || impersonator.is_some();

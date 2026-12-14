@@ -5526,3 +5526,37 @@ fn test_phase3_m3_my_view_config_commented_summary_and_billing_queries() {
     let notes_with_big = db.list_bugnotes(b_parent, 55).unwrap();
     assert!(notes_with_big.iter().any(|n| n.time_tracking == i32::MAX));
 }
+
+#[test]
+fn tag_counts_are_limited_to_visible_issues() {
+    let db = Db::open_in_memory().unwrap();
+    let pid = db.create_project("Public", 10, 10, "", true).unwrap();
+    let uid = db
+        .create_user(
+            "limited",
+            "Reader",
+            "limited@example.com",
+            "reader-password",
+            10,
+            true,
+            false,
+        )
+        .unwrap();
+    let user = db.get_user_by_id(uid).unwrap().unwrap();
+    let tag = db.create_tag(1, "shared", "").unwrap();
+    for state in [10, 50] {
+        let id = db
+            .create_bug(
+                pid, 1, 1, "Bug", "text", "", "", 30, 50, 10, "", "", "", "", state,
+            )
+            .unwrap();
+        db.attach_tag_to_bug(id, tag, 1).unwrap();
+    }
+    assert_eq!(db.list_tags_for_user(&user).unwrap()[0].1, 1);
+    assert_eq!(
+        db.list_tags_for_user(&db.get_user_by_id(1).unwrap().unwrap())
+            .unwrap()[0]
+            .1,
+        2
+    );
+}

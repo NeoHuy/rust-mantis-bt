@@ -531,3 +531,63 @@ async fn test_phase5_users_resets_tokens_filters_config_e2e() {
     .await;
     assert_eq!(st, StatusCode::NO_CONTENT);
 }
+
+#[tokio::test]
+async fn project_override_does_not_grant_global_management_or_expose_outsiders() {
+    let db = Db::open_in_memory().unwrap();
+    let pid = db.create_project("Restricted", 10, 50, "", true).unwrap();
+    let actor = db
+        .create_user(
+            "local_mgr",
+            "Local",
+            "l@example.org",
+            "password",
+            25,
+            true,
+            false,
+        )
+        .unwrap();
+    let other = db
+        .create_user(
+            "outsider",
+            "Other",
+            "o@example.org",
+            "password",
+            25,
+            true,
+            false,
+        )
+        .unwrap();
+    db.set_project_user(pid, actor, 70).unwrap();
+    let token = db.create_api_token(actor, "local").unwrap().1;
+    let app = build_router(db);
+    let path = format!("/api/rest/projects/{pid}");
+    for level in [0, -1] {
+        let (status, data) = api_request(
+            &app,
+            "GET",
+            &format!("{path}/users?access_level={level}"),
+            Some(&token),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let users = data["users"].as_array().unwrap();
+        assert!(users.iter().any(|u| u["id"] == actor));
+        assert!(!users.iter().any(|u| u["id"] == other));
+    }
+    for (method, url, body) in [
+        ("PATCH", path.clone(), Some(json!({"name":"Changed"}))),
+        (
+            "POST",
+            format!("{path}/users"),
+            Some(json!({"user_id":other,"access_level":70})),
+        ),
+        ("DELETE", path, None),
+    ] {
+        assert_eq!(
+            api_request(&app, method, &url, Some(&token), body).await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+}

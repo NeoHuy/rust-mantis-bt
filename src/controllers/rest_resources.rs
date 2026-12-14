@@ -304,7 +304,7 @@ fn check_project_manager(
     if eff < 10 && !is_global_manager {
         return Err(not_found(format!("Project {} not found", project_id)));
     }
-    if eff < 70 && !(is_global_manager && proj.enabled == 0) {
+    if !is_global_manager || (eff < 70 && proj.enabled != 0) {
         return Err(forbidden(
             "Manager (70) or higher access required for this project",
         ));
@@ -963,16 +963,23 @@ pub async fn rest_list_project_users(
         q.include_inherited.unwrap_or(false) || q.all.unwrap_or(false) || q.access_level.is_some();
 
     let users_json: Vec<Value> = if include_all {
-        let min_lvl = q.access_level.unwrap_or(10);
+        let min_lvl = q.access_level.unwrap_or(10).max(10);
         let users = match db.list_assignable_users_for_project(id, min_lvl) {
             Ok(list) => list,
             Err(e) => return internal_error(e.to_string()),
         };
-        let access_map = db.list_project_user_access_map(id).unwrap_or_default();
+        let access_map = match db.list_project_user_access_map(id) {
+            Ok(map) => map,
+            Err(e) => return internal_error(e.to_string()),
+        };
         users
             .iter()
             .map(|u| {
-                let eff = access_map.get(&u.id).copied().unwrap_or(u.access_level);
+                let eff = if u.access_level >= 90 {
+                    90
+                } else {
+                    access_map.get(&u.id).copied().unwrap_or(u.access_level)
+                };
                 serialize_project_member(u, eff, can_see_email || u.id == auth.user.id)
             })
             .collect()
@@ -1072,7 +1079,7 @@ fn apply_project_user_membership(
         Err(e) => return bad_request(e),
     };
 
-    if actor.access_level < 90 && target_level > caller_mgr_lvl.max(actor.access_level) {
+    if actor.access_level < 90 && target_level > caller_mgr_lvl.min(actor.access_level) {
         return forbidden("Cannot assign an access level higher than your own");
     }
 

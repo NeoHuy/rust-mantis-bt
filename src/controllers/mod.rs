@@ -5,6 +5,7 @@ pub mod columns;
 pub mod config;
 pub mod custom_fields;
 pub mod filters;
+pub mod issue_xml;
 pub mod jira;
 pub mod manage;
 pub mod planning;
@@ -481,6 +482,7 @@ pub fn router() -> Router<Db> {
         .merge(rss::router())
         .merge(api::router())
         .merge(rest_resources::router())
+        .merge(issue_xml::router())
         .merge(jira::router())
         .layer(axum::middleware::from_fn(conditional_rest_get))
         .layer(axum::middleware::from_fn(web_locale))
@@ -539,6 +541,7 @@ async fn conditional_rest_get(
     if !req.uri().path().starts_with("/api/rest/")
         || req.method() != Method::GET
         || req.uri().path().contains("/files/")
+        || req.uri().path().ends_with("/xml")
     {
         return next.run(req).await;
     }

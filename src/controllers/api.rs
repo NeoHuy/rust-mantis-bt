@@ -1,3 +1,4 @@
+pub(super) use issue_files::{decode_base64, encode_base64};
 mod common;
 mod issue_extras;
 mod issue_files;

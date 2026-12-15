@@ -51,6 +51,26 @@ Download the [OpenAPI document](assets/openapi.json) at `GET /openapi.json`. Sen
 
 The login page, navigation, issue forms, preferences, administration and reporting screens support English and Vietnamese through the browser’s `Accept-Language` setting. English is the fallback. Under **My Account → Preferences**, select a timezone for web timestamps. Date-only fields and RSS keep their original semantics. The binary embeds timezone transitions from 1970 through 2100. Run `python3 scripts/build_timezones.py` on a system with updated IANA tzdata to refresh the table before rebuilding. Unknown zones and dates outside the table use UTC.
 
+### MantisBT issue XML
+
+Use the **XmlImportExport** plugin in MantisBT PHP to export issues. On the Rust server, choose an existing destination project and link custom fields with matching names and types first. Set `BASE_URL` and `TOKEN` for the relevant server before each request.
+
+```sh
+# Export the first batch from Rust project 7, or use a PHP plugin export.
+curl --fail --show-error -D headers.txt -H "Authorization: Bearer $TOKEN" \
+  "$BASE_URL/api/rest/issues/xml?project_id=7&limit=100" -o issues.xml
+
+# Import into Rust project 12 using an administrator token.
+curl --fail-with-body -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/xml" --data-binary @issues.xml \
+  "$BASE_URL/api/rest/issues/xml?project_id=12"
+```
+
+- Export respects project and issue visibility, private notes and custom field read access. Omit `project_id` to export across visible projects. Use `GET /api/rest/issues/{id}/xml` for one issue. For more batches, pass the returned `X-Next-After-Id` header as `after_id` until the header is absent. Use a smaller `limit` for large attachments.
+- Each import creates new issue IDs in one transaction. Review the JSON ID mapping and warnings. **Importing the same file twice creates duplicates.** Duplicate links resolve only within the same document. Unknown authors fall back to the importer and unavailable handlers are left unassigned. Attachments are stored in SQLite with the importer as uploader.
+- Each UTF-8 document is limited to 1,000 issues and 10 MiB by default. Configure `MANTIS_XML_MAX_BYTES` for the byte limit and `MANTIS_EXPORT_MAX_ROWS` to lower the batch size. Normal attachment filename and size restrictions apply.
+- Tested against MantisBT 2.28.4 format 1. This transfers issue data, notes, due dates, custom field values and attachments. It excludes account and project creation, original history, tags, monitors, other relationships, sponsorships, profile IDs, projection and ETA. When importing into PHP, select the correct project and verify custom field IDs match the source because that plugin writes by ID.
+
 ### Issue attachments
 
 Issue creation accepts a `files` array of objects with `name` and Base64 `content`. Both file list and single-file requests return JSON with Base64 content. For a direct download use `GET /api/rest/issues/{id}/files/{file_id}?format=raw`.

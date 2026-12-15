@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mantis version="2.28.4" urlbase="http://127.0.0.1:8080/" issuelink="#" notelink="~" format="1">
+    <issue>
+        <id>1</id>
+        <project id="1">Sample</project>
+        <reporter id="1">administrator</reporter>
+        <priority id="30">normal</priority>
+        <severity id="50">minor</severity>
+        <reproducibility id="70">have not tried</reproducibility>
+        <status id="10">new</status>
+        <resolution id="10">open</resolution>
+        <projection id="10">none</projection>
+        <category id="2">UI</category>
+        <date_submitted>1797272926</date_submitted>
+        <last_updated>1797272926</last_updated>
+        <eta id="10">none</eta>
+        <view_state id="10">public</view_state>
+        <summary>Sample &amp; check</summary>
+        <due_date>1</due_date>
+        <description>Đăng nhập</description>
+        <custom_fields>
+            <custom_field>
+                <id>1</id>
+                <name>Customer</name>
+                <type>0</type>
+                <value>QA &amp; Test</value>
+                <access_level_r>0</access_level_r>
+            </custom_field>
+        </custom_fields>
+        <bugnotes>
+            <bugnote>
+                <id>1</id>
+                <reporter id="1">administrator</reporter>
+                <note>Ghi chú &amp; details</note>
+                <view_state id="50">private</view_state>
+                <date_submitted>1797272926</date_submitted>
+                <last_modified>1797272926</last_modified>
+                <note_type>0</note_type>
+                <note_attr></note_attr>
+                <time_tracking>0</time_tracking>
+            </bugnote>
+        </bugnotes>
+        <attachments>
+            <attachment>
+                <id>1</id>
+                <title></title>
+                <filename>sample.txt</filename>
+                <filesize>5</filesize>
+                <file_type>text/plain; charset=us-ascii</file_type>
+                <date_added>1797272926</date_added>
+                <content>SGVsbG8=</content>
+            </attachment>
+        </attachments>
+    </issue>
+</mantis>

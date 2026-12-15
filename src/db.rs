@@ -11062,3 +11062,122 @@ impl Db {
 #[cfg(test)]
 #[path = "db_test.rs"]
 mod tests;
+
+impl Db {
+    /// Import historical records without sending new-issue notifications. Duplicate
+    /// references are local to the document, never IDs from the destination DB.
+    pub(crate) fn import_xml_issues(
+        &self,
+        actor_id: i64,
+        items: &[crate::models::PreparedImportIssue],
+    ) -> rusqlite::Result<HashMap<i64, i64>> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let mut ids = HashMap::new();
+        for item in items {
+            let p = &item.parsed;
+            tx.execute("INSERT INTO mantis_bug_table (
+                project_id, reporter_id, handler_id, priority, severity, reproducibility,
+                status, resolution, category_id, date_submitted, last_updated, os, os_build,
+                platform, version, fixed_in_version, target_version, build, summary, view_state, sticky
+            ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)",
+            params![item.project_id,item.reporter_id,item.handler_id.unwrap_or_default(),p.priority,p.severity,p.reproducibility,p.status,p.resolution,item.category_id,p.date_submitted,p.last_updated,p.os,p.os_build,p.platform,p.version,p.fixed_in_version,p.target_version,p.build,p.summary,p.view_state,p.sticky])?;
+            let id = tx.last_insert_rowid();
+            tx.execute("INSERT INTO mantis_bug_text_table (id,description,steps_to_reproduce,additional_information) VALUES (?1,?2,?3,?4)",params![id,p.description,p.steps_to_reproduce,p.additional_information])?;
+            self.record_history(&tx, id, actor_id, "", "", "", 1)?;
+            if p.children.due_date > 0 {
+                tx.execute(
+                    "UPDATE mantis_bug_table SET due_date=?1 WHERE id=?2",
+                    params![p.children.due_date, id],
+                )?;
+            }
+            for n in &p.children.notes {
+                tx.execute(
+                    "INSERT INTO mantis_bugnote_text_table (note) VALUES (?1)",
+                    params![n.text],
+                )?;
+                let text_id = tx.last_insert_rowid();
+                tx.execute("INSERT INTO mantis_bugnote_table (bug_id, reporter_id, bugnote_text_id, view_state,date_submitted,last_modified,note_type,note_attr,time_tracking) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![id,n.author.id,text_id,n.visibility,n.submitted,n.modified,n.kind,n.attr,n.minutes])?;
+            }
+            for cf in &p.children.fields {
+                tx.execute("INSERT INTO mantis_custom_field_string_table (field_id,bug_id,value,text) VALUES (?1,?2,?3,?3)",params![cf.id,id,cf.value])?;
+            }
+            for f in &p.children.attachments {
+                tx.execute("INSERT INTO mantis_bug_file_table (bug_id,title,description,diskfile,filename,folder,filesize,file_type,content,date_added,user_id) VALUES (?1,?2,'','',?3,'',?4,?5,?6,?7,?8)",params![id,f.title,f.filename,f.data.len() as i64,f.mime,f.data,f.added,actor_id])?;
+            }
+            ids.insert(p.source_id, id);
+        }
+        for item in items {
+            let p = &item.parsed;
+            if let (Some(id), Some(target)) = (ids.get(&p.source_id), ids.get(&p.duplicate_id)) {
+                tx.execute(
+                    "UPDATE mantis_bug_table SET duplicate_id=?1 WHERE id=?2",
+                    params![target, id],
+                )?;
+                tx.execute("INSERT INTO mantis_bug_relationship_table (source_bug_id,destination_bug_id,relationship_type) VALUES (?1,?2,1),(?2,?1,2)",params![id,target])?;
+            }
+        }
+        tx.commit()?;
+        Ok(ids)
+    }
+}
+
+impl Db {
+    /// Page by issue ID so XML batches can continue beyond the UI's candidate limit.
+    pub(crate) fn xml_export_page(
+        &self,
+        user: &User,
+        filter: &BugFilter,
+        mut after: i64,
+        limit: usize,
+    ) -> rusqlite::Result<Vec<Bug>> {
+        let mut visible = Vec::new();
+        let mut levels = HashMap::new();
+        while visible.len() < limit {
+            let batch = {
+                let conn = self.conn();
+                let mut stmt = conn.prepare(
+                    "SELECT id, project_id, reporter_id, handler_id, duplicate_id,
+                        priority, severity, reproducibility, status, resolution,
+                        category_id, date_submitted, last_updated, os, os_build,
+                        platform, version, fixed_in_version, target_version, build,
+                        summary, view_state, sticky, due_date
+                 FROM mantis_bug_table WHERE id > ?1 AND (?2 IS NULL OR project_id=?2)
+                 AND (?3 IS NULL OR status=?3) AND (?4 IS NULL OR priority=?4)
+                 AND (?5 IS NULL OR severity=?5) ORDER BY id LIMIT 256",
+                )?;
+                let rows = stmt.query_map(
+                    params![
+                        after,
+                        filter.project_id,
+                        filter.status,
+                        filter.priority,
+                        filter.severity
+                    ],
+                    Self::map_bug_row,
+                )?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()?
+            };
+            let done = batch.len() < 256;
+            for bug in batch {
+                after = bug.id;
+                let level = match levels.entry(bug.project_id) {
+                    std::collections::hash_map::Entry::Occupied(e) => *e.get(),
+                    std::collections::hash_map::Entry::Vacant(e) => {
+                        *e.insert(self.effective_access_level(user, bug.project_id)?)
+                    }
+                };
+                if Self::can_view_bug(user.id, level, &bug) {
+                    visible.push(bug);
+                    if visible.len() == limit {
+                        break;
+                    }
+                }
+            }
+            if done {
+                break;
+            }
+        }
+        Ok(visible)
+    }
+}

@@ -5560,3 +5560,33 @@ fn tag_counts_are_limited_to_visible_issues() {
         2
     );
 }
+
+#[test]
+fn xml_import_rolls_back_all_rows_when_second_insert_fails() {
+    use crate::models::{ParsedXmlIssue, PreparedImportIssue};
+    let db = Db::open_in_memory().unwrap();
+    let pid = db.create_project("Rollback", 10, 10, "", true).unwrap();
+    db.conn().execute_batch("CREATE TRIGGER xml_abort BEFORE INSERT ON mantis_bug_table WHEN NEW.summary = 'fail' BEGIN SELECT RAISE(ABORT, 'forced failure'); END;").unwrap();
+    let item = |source_id, summary: &str| PreparedImportIssue {
+        project_id: pid,
+        reporter_id: 1,
+        category_id: 1,
+        parsed: ParsedXmlIssue {
+            source_id,
+            summary: summary.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    assert!(db
+        .import_xml_issues(1, &[item(1, "first"), item(2, "fail")])
+        .is_err());
+    assert!(db.list_bugs(pid, 0, 10).unwrap().is_empty());
+    assert_eq!(
+        db.conn()
+            .query_row("SELECT count(*) FROM mantis_bug_text_table", [], |r| r
+                .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+}

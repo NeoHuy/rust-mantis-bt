@@ -147,6 +147,7 @@ This document summarizes the feature comparison between `rust-mantis-bt` and ups
 1. **REST API** — [OpenAPI document](../assets/openapi.json) served at `/openapi.json`.
    - Issues support notes, file upload/download, monitors, tags, relationships, handler assignment, custom fields, saved filters and field selection. Project, version, subproject, membership, user, token, filter and configuration routes are implemented. JSON reads support conditional requests.
    - Remaining verification includes comparing payloads and response codes with PHP clients. Operation counts include aliases and do not measure compatibility.
+   - [Issue XML transfer](../README.md#mantisbt-issue-xml) supports MantisBT 2.28.4 format 1 via REST, including notes, custom fields and attachments. Imports are administrator-only and atomic per document.
 2. **MCP** — [19 tools](../README.md#3-available-mcp-tools), including tags, relationships, saved filters and attachment metadata. `get_issue` includes readable custom fields, tags, visible relationships and file metadata. The save tool supports a subset of advanced filter fields.
 3. **Localization** — Browser language selects English or Vietnamese labels across the web UI. Dynamic messages without translations fall back to English. Timestamps use the effective user timezone with UTC fallback.
 

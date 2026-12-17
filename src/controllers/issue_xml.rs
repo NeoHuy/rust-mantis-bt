@@ -114,14 +114,74 @@ fn write_text_element(
     Ok(())
 }
 
+fn lookup_username(
+    db: &Db,
+    cache: &mut HashMap<i64, Option<String>>,
+    user_id: i64,
+) -> Result<Option<String>, String> {
+    if user_id <= 0 {
+        return Ok(None);
+    }
+    if let Some(cached) = cache.get(&user_id) {
+        return Ok(cached.clone());
+    }
+    let username = db
+        .get_user_by_id(user_id)
+        .map_err(|e| e.to_string())?
+        .map(|u| u.username);
+    cache.insert(user_id, username.clone());
+    Ok(username)
+}
+
+fn is_bug_visible(
+    db: &Db,
+    user: &User,
+    bug_id: i64,
+    cache: &mut HashMap<i64, bool>,
+) -> Result<bool, String> {
+    if let Some(&visible) = cache.get(&bug_id) {
+        return Ok(visible);
+    }
+    let visible = match db.get_bug(bug_id).map_err(|e| e.to_string())? {
+        Some(target) => {
+            let proj_enabled = db
+                .get_project_by_id(target.project_id)
+                .map_err(|e| e.to_string())?
+                .is_some_and(|p| p.enabled != 0);
+            let eff = db
+                .effective_access_level(user, target.project_id)
+                .map_err(|e| e.to_string())?;
+            proj_enabled && Db::can_view_bug(user.id, eff, &target)
+        }
+        None => false,
+    };
+    cache.insert(bug_id, visible);
+    Ok(visible)
+}
+
+enum ExportError {
+    TooLarge(i64, &'static str),
+    Internal,
+}
+impl From<String> for ExportError {
+    fn from(_: String) -> Self {
+        Self::Internal
+    }
+}
+impl From<&str> for ExportError {
+    fn from(_: &str) -> Self {
+        Self::Internal
+    }
+}
 fn render_export(
     base_url: &str,
     bugs: &[Bug],
     texts_map: &HashMap<i64, (String, String, String)>,
-    users_map: &HashMap<i64, String>,
     categories_map: &HashMap<i64, String>,
     (db, user): (&Db, &User),
-) -> Result<String, String> {
+) -> Result<String, ExportError> {
+    let mut users_cache = HashMap::new();
+    let mut visible_dups: HashMap<i64, bool> = HashMap::new();
     let mut writer = Writer::new_with_indent(Vec::new(), b' ', 2);
     writer
         .write_event(Event::Decl(BytesDecl::new("1.0", Some("UTF-8"), None)))
@@ -181,9 +241,7 @@ fn render_export(
             )?;
         }
 
-        let reporter_name = users_map
-            .get(&bug.reporter_id)
-            .cloned()
+        let reporter_name = lookup_username(db, &mut users_cache, bug.reporter_id)?
             .unwrap_or_else(|| format!("user#{}", bug.reporter_id));
         write_text_element(
             &mut writer,
@@ -193,9 +251,7 @@ fn render_export(
         )?;
 
         if bug.handler_id > 0 {
-            let handler_name = users_map
-                .get(&bug.handler_id)
-                .cloned()
+            let handler_name = lookup_username(db, &mut users_cache, bug.handler_id)?
                 .unwrap_or_else(|| format!("user#{}", bug.handler_id));
             write_text_element(
                 &mut writer,
@@ -205,7 +261,7 @@ fn render_export(
             )?;
         }
 
-        if bug.duplicate_id > 0 {
+        if bug.duplicate_id > 0 && is_bug_visible(db, user, bug.duplicate_id, &mut visible_dups)? {
             write_text_element(
                 &mut writer,
                 "duplicate_id",
@@ -324,9 +380,12 @@ fn render_export(
 
         write_text_element(&mut writer, "sticky", None, &bug.sticky.to_string())?;
 
-        write_children(&mut writer, db, user, bug, users_map)?;
+        write_children(&mut writer, db, user, bug, &mut users_cache)?;
         if writer.get_ref().len() > max_xml_import_size() {
-            return Err("XML size limit exceeded. Export fewer issues.".into());
+            return Err(ExportError::TooLarge(
+                bug.id,
+                "XML exceeds MANTIS_XML_MAX_BYTES. Reduce the batch or raise the configured limit.",
+            ));
         }
         writer
             .write_event(Event::End(BytesEnd::new("issue")))
@@ -338,9 +397,12 @@ fn render_export(
         .map_err(|e| e.to_string())?;
 
     if writer.get_ref().len() > max_xml_import_size() {
-        return Err("XML size limit exceeded. Export fewer issues.".into());
+        return Err(ExportError::TooLarge(
+            bugs.last().map_or(0, |b| b.id),
+            "XML exceeds MANTIS_XML_MAX_BYTES. Reduce the batch or raise the configured limit.",
+        ));
     }
-    String::from_utf8(writer.into_inner()).map_err(|e| e.to_string())
+    String::from_utf8(writer.into_inner()).map_err(|_| ExportError::Internal)
 }
 
 #[derive(Debug, Clone)]
@@ -1108,27 +1170,18 @@ fn build_xml_response_for_bugs(db: &Db, user: &User, bugs: &[Bug], filename: &st
             )
         }
     };
-    let users_map: HashMap<i64, String> = db
-        .list_users(None, false)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|u| (u.id, u.username))
-        .collect();
     let categories_map = db.list_all_categories_map().unwrap_or_default();
 
-    match render_export(
-        db.base_url(),
-        bugs,
-        &texts_map,
-        &users_map,
-        &categories_map,
-        (db, user),
-    ) {
+    match render_export(db.base_url(), bugs, &texts_map, &categories_map, (db, user)) {
         Ok(xml) => xml_attachment_response(filename, xml),
-        Err(e) => json_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to render XML: {}", e),
-        ),
+        Err(ExportError::TooLarge(id, message)) => (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(json!({"issue_id":id,"message":message})),
+        )
+            .into_response(),
+        Err(ExportError::Internal) => {
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to render XML")
+        }
     }
 }
 
@@ -1172,7 +1225,9 @@ pub async fn export_issues_xml(
         let eff = db
             .effective_access_level(&auth.user, bug.project_id)
             .unwrap_or(0);
-        if !Db::can_view_bug(auth.user.id, eff, &bug) {
+        if !matches!(db.get_project_by_id(bug.project_id),Ok(Some(p)) if p.enabled!=0)
+            || !Db::can_view_bug(auth.user.id, eff, &bug)
+        {
             return json_error(StatusCode::FORBIDDEN, "Access denied to this issue");
         }
         if let Some(req_pid) = q.project_id.filter(|&p| p > 0) {
@@ -1237,7 +1292,9 @@ pub async fn export_single_issue_xml(
     let eff = db
         .effective_access_level(&auth.user, bug.project_id)
         .unwrap_or(0);
-    if !Db::can_view_bug(auth.user.id, eff, &bug) {
+    if !matches!(db.get_project_by_id(bug.project_id),Ok(Some(p)) if p.enabled!=0)
+        || !Db::can_view_bug(auth.user.id, eff, &bug)
+    {
         return json_error(StatusCode::FORBIDDEN, "Access denied to this issue");
     }
 
@@ -1514,10 +1571,11 @@ pub async fn import_issues_xml(
         for note in &mut issue.children.notes {
             note.author.id = users_by_name
                 .get(&note.author.name.trim().to_ascii_lowercase())
+                .filter(|u| u.enabled == 1)
                 .map(|u| u.id)
                 .unwrap_or_else(|| {
                     warnings.push(format!(
-                        "Unknown note author on source issue {}, using importer",
+                        "Unknown or disabled note author on source issue {}, using importer",
                         issue.source_id
                     ));
                     auth.user.id
@@ -1800,8 +1858,8 @@ fn write_children(
     db: &Db,
     user: &User,
     b: &Bug,
-    users: &HashMap<i64, String>,
-) -> Result<(), String> {
+    users_cache: &mut HashMap<i64, Option<String>>,
+) -> Result<(), ExportError> {
     fn start(w: &mut Writer<Vec<u8>>, name: &str) -> Result<(), String> {
         w.write_event(Event::Start(BytesStart::new(name)))
             .map_err(|e| e.to_string())
@@ -1846,15 +1904,8 @@ fn write_children(
         for n in notes {
             start(w, "bugnote")?;
             field(w, "id", n.id)?;
-            write_text_element(
-                w,
-                "reporter",
-                Some(n.reporter_id.to_string()),
-                users
-                    .get(&n.reporter_id)
-                    .map(String::as_str)
-                    .unwrap_or_default(),
-            )?;
+            let note_author = lookup_username(db, users_cache, n.reporter_id)?.unwrap_or_default();
+            write_text_element(w, "reporter", Some(n.reporter_id.to_string()), &note_author)?;
             field(w, "note", n.note)?;
             write_text_element(
                 w,
@@ -1877,8 +1928,11 @@ fn write_children(
         let dir = std::env::var("MANTIS_UPLOAD_DIR").unwrap_or_default();
         start(w, "attachments")?;
         for meta in files {
-            if meta.filesize < 0 || meta.filesize as u64 > max_xml_import_size() as u64 {
-                return Err("Attachment exceeds XML limit".into());
+            if meta.filesize < 0 || meta.filesize as u64 > super::bugs::max_file_size() as u64 {
+                return Err(ExportError::TooLarge(
+                    b.id,
+                    "Attachment exceeds MANTIS_MAX_FILE_SIZE.",
+                ));
             }
             let (file, bytes) = db
                 .get_bug_file(meta.id, &dir)
@@ -1897,7 +1951,7 @@ fn write_children(
             field(w, "content", super::api::encode_base64(&bytes))?;
             end(w, "attachment")?;
             if w.get_ref().len() > max_xml_import_size() {
-                return Err("XML size limit exceeded. Export fewer issues.".into());
+                return Err(ExportError::TooLarge(b.id,"XML exceeds MANTIS_XML_MAX_BYTES. Reduce the batch or raise the configured limit."));
             }
         }
         end(w, "attachments")?;

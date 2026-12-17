@@ -304,6 +304,16 @@ fn check_project_manager(
     if eff < 10 && !is_global_manager {
         return Err(not_found(format!("Project {} not found", project_id)));
     }
+    if proj.enabled == 0
+        && user.access_level < 90
+        && db
+            .list_project_user_access_map(project_id)
+            .map_err(|_| internal_error("Cannot load project membership"))?
+            .get(&user.id)
+            .is_some_and(|level| *level < 70)
+    {
+        return Err(forbidden("Project access override denies management"));
+    }
     if !is_global_manager || (eff < 70 && proj.enabled != 0) {
         return Err(forbidden(
             "Manager (70) or higher access required for this project",
@@ -837,10 +847,11 @@ pub async fn rest_add_subproject(
         Err(e) => return internal_error(e.to_string()),
     };
 
-    if auth.user.access_level < 90
-        && db.effective_access_level(&auth.user, child_id).unwrap_or(0) < 10
-        && !(auth.user.access_level >= 70 && child.enabled == 0)
-    {
+    if child.enabled == 0 {
+        if let Err(response) = check_project_manager(&db, &auth.user, child_id) {
+            return response;
+        }
+    } else if db.effective_access_level(&auth.user, child_id).unwrap_or(0) < 10 {
         return forbidden("You do not have access to the target subproject");
     }
 

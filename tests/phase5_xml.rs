@@ -385,6 +385,43 @@ async fn test_phase5_xml_project_access_and_private_issue_isolation() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
 
+    db.conn()
+        .execute(
+            "UPDATE mantis_project_table SET enabled=0 WHERE id=?1",
+            [pub_proj],
+        )
+        .unwrap();
+    for path in [
+        format!("/api/rest/issues/{pub_bug}/xml"),
+        format!("/api/rest/issues/xml?id={pub_bug}"),
+        "/api/rest/issues/xml".into(),
+    ] {
+        let res = app
+            .clone()
+            .oneshot(
+                Request::get(&path)
+                    .header("authorization", format!("Bearer {admin_tok}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        if path == "/api/rest/issues/xml" {
+            assert_eq!(res.status(), StatusCode::OK);
+            let data = axum::body::to_bytes(res.into_body(), 100000).await.unwrap();
+            assert!(!std::str::from_utf8(&data)
+                .unwrap()
+                .contains("Public Visible Issue"));
+        } else {
+            assert_eq!(res.status(), StatusCode::FORBIDDEN);
+        }
+    }
+    db.conn()
+        .execute(
+            "UPDATE mantis_project_table SET enabled=1 WHERE id=?1",
+            [pub_proj],
+        )
+        .unwrap();
     // Reporter cannot export private project or disabled project -> 403
     for pid in [priv_proj, disabled_proj] {
         let res = app
@@ -978,6 +1015,45 @@ async fn php_export_preserves_nested_records_and_visibility() {
         String::from_utf8_lossy(&bytes)
     );
     let id = db.list_bugs(pid, 0, 5).unwrap()[0].id;
+    let private_xml = include_str!("fixtures/mantis-2.28.4.xml")
+        .replace("<due_date>1</due_date>", "<due_date>1893456000</due_date>")
+        .replace(
+            "<view_state id=\"10\">public",
+            "<view_state id=\"50\">private",
+        )
+        .replace("sample.txt", "restricted.txt")
+        .replace("SGVsbG8=", "YWJjZGU=");
+    let response = app
+        .clone()
+        .oneshot(
+            Request::post(format!("/api/rest/issues/xml?project_id={pid}"))
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::from(private_xml))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    for (key, visible) in [(&token, true), (&read, false)] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::get(format!("/api/rest/issues/xml?project_id={pid}"))
+                    .header("authorization", format!("Bearer {key}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), 100000)
+            .await
+            .unwrap();
+        let xml = std::str::from_utf8(&bytes).unwrap();
+        for marker in ["restricted.txt", "YWJjZGU=", "1893456000"] {
+            assert_eq!(xml.contains(marker), visible, "{marker}");
+        }
+    }
     for (key, count) in [(token, 1), (read, 0)] {
         let res = app
             .clone()
@@ -1003,4 +1079,469 @@ async fn php_export_preserves_nested_records_and_visibility() {
             assert_eq!(issue.children.fields[0].value, "QA & Test");
         }
     }
+}
+
+#[tokio::test]
+async fn test_phase5_xml_export_hides_inaccessible_duplicate_targets() {
+    let db = Db::open_in_memory().unwrap();
+    let pub_proj = db
+        .create_project("XmlHiddenDupPub", 10, VIEW_STATE_PUBLIC, "Public", true)
+        .unwrap();
+    let priv_proj = db
+        .create_project("XmlHiddenDupPriv", 10, VIEW_STATE_PRIVATE, "Private", true)
+        .unwrap();
+
+    let viewer_id = db
+        .create_user(
+            "dup_viewer",
+            "Dup Viewer",
+            "dupviewer@xml.test",
+            "pass123",
+            10,
+            true,
+            false,
+        )
+        .unwrap();
+    let reporter_id = db
+        .create_user(
+            "dup_reporter",
+            "Dup Reporter",
+            "duprep@xml.test",
+            "pass123",
+            25,
+            true,
+            false,
+        )
+        .unwrap();
+    let other_rep_id = db
+        .create_user(
+            "dup_other",
+            "Other Reporter",
+            "dupother@xml.test",
+            "pass123",
+            25,
+            true,
+            false,
+        )
+        .unwrap();
+
+    let (_, admin_tok) = db.create_api_token(1, "admin").unwrap();
+    let (_, viewer_tok) = db.create_api_token(viewer_id, "viewer").unwrap();
+    let (_, rep_tok) = db.create_api_token(reporter_id, "rep").unwrap();
+
+    let hidden_priv_bug = db
+        .create_bug(
+            pub_proj,
+            other_rep_id,
+            1,
+            "Hidden private duplicate target",
+            "Secret target",
+            "",
+            "",
+            30,
+            50,
+            70,
+            "",
+            "",
+            "",
+            "",
+            VIEW_STATE_PRIVATE,
+        )
+        .unwrap();
+    let hidden_proj_bug = db
+        .create_bug(
+            priv_proj,
+            1,
+            1,
+            "Hidden project duplicate target",
+            "Private project target",
+            "",
+            "",
+            30,
+            50,
+            70,
+            "",
+            "",
+            "",
+            "",
+            VIEW_STATE_PUBLIC,
+        )
+        .unwrap();
+    let visible_target_bug = db
+        .create_bug(
+            pub_proj,
+            other_rep_id,
+            1,
+            "Visible duplicate target",
+            "Public target",
+            "",
+            "",
+            30,
+            50,
+            70,
+            "",
+            "",
+            "",
+            "",
+            VIEW_STATE_PUBLIC,
+        )
+        .unwrap();
+
+    let pub_dup_of_priv = db
+        .create_bug(
+            pub_proj,
+            reporter_id,
+            1,
+            "Public bug duplicating private issue",
+            "Desc 1",
+            "",
+            "",
+            30,
+            50,
+            70,
+            "",
+            "",
+            "",
+            "",
+            VIEW_STATE_PUBLIC,
+        )
+        .unwrap();
+    db.add_bug_relationship(pub_dup_of_priv, hidden_priv_bug, 1)
+        .unwrap();
+
+    let pub_dup_of_priv_proj = db
+        .create_bug(
+            pub_proj,
+            reporter_id,
+            1,
+            "Public bug duplicating private project issue",
+            "Desc 2",
+            "",
+            "",
+            30,
+            50,
+            70,
+            "",
+            "",
+            "",
+            "",
+            VIEW_STATE_PUBLIC,
+        )
+        .unwrap();
+    db.add_bug_relationship(pub_dup_of_priv_proj, hidden_proj_bug, 1)
+        .unwrap();
+
+    let pub_dup_of_visible = db
+        .create_bug(
+            pub_proj,
+            reporter_id,
+            1,
+            "Public bug duplicating visible issue",
+            "Desc 3",
+            "",
+            "",
+            30,
+            50,
+            70,
+            "",
+            "",
+            "",
+            "",
+            VIEW_STATE_PUBLIC,
+        )
+        .unwrap();
+    db.add_bug_relationship(pub_dup_of_visible, visible_target_bug, 1)
+        .unwrap();
+
+    let app = build_router(db);
+
+    for tok in [&viewer_tok, &rep_tok] {
+        let res = app
+            .clone()
+            .oneshot(
+                Request::get(format!("/api/rest/issues/xml?project_id={pub_proj}"))
+                    .header("authorization", format!("Bearer {tok}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(res.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let xml = String::from_utf8(bytes.to_vec()).unwrap();
+        assert!(!xml.contains(&format!("<duplicate_id>{hidden_priv_bug}</duplicate_id>")));
+        assert!(!xml.contains(&format!("<duplicate_id>{hidden_proj_bug}</duplicate_id>")));
+
+        let parsed = parse_mantis_xml(&xml).unwrap();
+        let by_id: std::collections::HashMap<i64, i64> = parsed
+            .issues
+            .iter()
+            .map(|i| (i.source_id, i.duplicate_id))
+            .collect();
+        assert_eq!(by_id.get(&pub_dup_of_priv), Some(&0));
+        assert_eq!(by_id.get(&pub_dup_of_priv_proj), Some(&0));
+        assert_eq!(by_id.get(&pub_dup_of_visible), Some(&visible_target_bug));
+
+        for hidden_parent in [pub_dup_of_priv, pub_dup_of_priv_proj] {
+            let single = app
+                .clone()
+                .oneshot(
+                    Request::get(format!("/api/rest/issues/{hidden_parent}/xml"))
+                        .header("authorization", format!("Bearer {tok}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(single.status(), StatusCode::OK);
+            let single_bytes = axum::body::to_bytes(single.into_body(), 1024 * 1024)
+                .await
+                .unwrap();
+            let single_xml = String::from_utf8(single_bytes.to_vec()).unwrap();
+            assert!(!single_xml.contains("<duplicate_id>"));
+        }
+    }
+
+    let admin_res = app
+        .oneshot(
+            Request::get(format!("/api/rest/issues/xml?project_id={pub_proj}"))
+                .header("authorization", format!("Bearer {admin_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(admin_res.status(), StatusCode::OK);
+    let admin_bytes = axum::body::to_bytes(admin_res.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let admin_parsed = parse_mantis_xml(std::str::from_utf8(&admin_bytes).unwrap()).unwrap();
+    let admin_dups: std::collections::HashMap<i64, i64> = admin_parsed
+        .issues
+        .iter()
+        .map(|i| (i.source_id, i.duplicate_id))
+        .collect();
+    assert_eq!(admin_dups.get(&pub_dup_of_priv), Some(&hidden_priv_bug));
+    assert_eq!(
+        admin_dups.get(&pub_dup_of_priv_proj),
+        Some(&hidden_proj_bug)
+    );
+    assert_eq!(
+        admin_dups.get(&pub_dup_of_visible),
+        Some(&visible_target_bug)
+    );
+}
+
+#[tokio::test]
+async fn test_phase5_xml_export_hides_private_note_and_author() {
+    let db = Db::open_in_memory().unwrap();
+    let proj_id = db
+        .create_project("XmlNotePrivacy", 10, VIEW_STATE_PUBLIC, "Notes", true)
+        .unwrap();
+
+    let viewer_id = db
+        .create_user(
+            "note_viewer",
+            "Note Viewer",
+            "noteviewer@xml.test",
+            "pass123",
+            10,
+            true,
+            false,
+        )
+        .unwrap();
+    let pub_author_id = db
+        .create_user(
+            "public_note_author",
+            "Public Note Author",
+            "pubnote@xml.test",
+            "pass123",
+            25,
+            true,
+            false,
+        )
+        .unwrap();
+    let priv_author_id = db
+        .create_user(
+            "secret_note_author",
+            "Secret Note Author",
+            "privnote@xml.test",
+            "pass123",
+            55,
+            true,
+            false,
+        )
+        .unwrap();
+
+    let (_, admin_tok) = db.create_api_token(1, "admin").unwrap();
+    let (_, viewer_tok) = db.create_api_token(viewer_id, "viewer").unwrap();
+
+    let import_xml = format!(
+        r##"<?xml version="1.0" encoding="UTF-8"?>
+<mantis version="2.28.4" urlbase="http://localhost/" issuelink="#" notelink="~" format="1">
+  <issue>
+    <id>901</id>
+    <description>Issue with public and private notes</description>
+    <project_id>{proj_id}</project_id>
+    <reporter id="1">administrator</reporter>
+    <date_submitted>1700000000</date_submitted>
+    <last_updated>1700000000</last_updated>
+    <view_state>10</view_state>
+    <summary>Note author privacy test</summary>
+    <bugnotes>
+      <bugnote>
+        <id>1</id>
+        <reporter id="{pub_author_id}">public_note_author</reporter>
+        <note>Public note body</note>
+        <view_state id="10">10</view_state>
+        <date_submitted>1700000010</date_submitted>
+        <last_modified>1700000010</last_modified>
+      </bugnote>
+      <bugnote>
+        <id>2</id>
+        <reporter id="{priv_author_id}">secret_note_author</reporter>
+        <note>Confidential private note body</note>
+        <view_state id="50">50</view_state>
+        <date_submitted>1700000020</date_submitted>
+        <last_modified>1700000020</last_modified>
+      </bugnote>
+    </bugnotes>
+  </issue>
+</mantis>"##
+    );
+
+    let app = build_router(db);
+    let import_res = app
+        .clone()
+        .oneshot(
+            Request::post(format!("/api/rest/issues/import/xml?project_id={proj_id}"))
+                .header("authorization", format!("Bearer {admin_tok}"))
+                .header("content-type", "application/xml")
+                .body(Body::from(import_xml))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(import_res.status(), StatusCode::CREATED);
+    let import_bytes = axum::body::to_bytes(import_res.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let import_json: Value = serde_json::from_slice(&import_bytes).unwrap();
+    let issue_id = import_json["issues"][0]["id"].as_i64().unwrap();
+
+    for uri in [
+        format!("/api/rest/issues/{issue_id}/xml"),
+        format!("/api/rest/issues/xml?project_id={proj_id}"),
+    ] {
+        let res = app
+            .clone()
+            .oneshot(
+                Request::get(uri)
+                    .header("authorization", format!("Bearer {viewer_tok}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(res.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let xml = String::from_utf8(bytes.to_vec()).unwrap();
+        assert!(xml.contains("public_note_author"));
+        assert!(xml.contains("Public note body"));
+        assert!(!xml.contains("secret_note_author"));
+        assert!(!xml.contains("Confidential private note body"));
+        assert!(!xml.contains(&format!(r#"<reporter id="{priv_author_id}">"#)));
+
+        let parsed = parse_mantis_xml(&xml).unwrap();
+        assert_eq!(parsed.issues.len(), 1);
+        assert_eq!(parsed.issues[0].children.notes.len(), 1);
+        assert_eq!(parsed.issues[0].children.notes[0].author.id, pub_author_id);
+        assert_eq!(
+            parsed.issues[0].children.notes[0].author.name,
+            "public_note_author"
+        );
+        assert_eq!(parsed.issues[0].children.notes[0].text, "Public note body");
+    }
+
+    let admin_res = app
+        .oneshot(
+            Request::get(format!("/api/rest/issues/{issue_id}/xml"))
+                .header("authorization", format!("Bearer {admin_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(admin_res.status(), StatusCode::OK);
+    let admin_bytes = axum::body::to_bytes(admin_res.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let admin_xml = String::from_utf8(admin_bytes.to_vec()).unwrap();
+    assert!(admin_xml.contains("secret_note_author"));
+    assert!(admin_xml.contains("Confidential private note body"));
+    let admin_parsed = parse_mantis_xml(&admin_xml).unwrap();
+    assert_eq!(admin_parsed.issues[0].children.notes.len(), 2);
+}
+
+#[tokio::test]
+async fn disabled_note_author_and_oversized_export() {
+    let db = Db::open_in_memory().unwrap();
+    let pid = db.create_project("Limits", 10, 10, "", true).unwrap();
+    db.create_user(
+        "inactive",
+        "Inactive",
+        "off@example.org",
+        "password",
+        25,
+        false,
+        false,
+    )
+    .unwrap();
+    let token = db.create_api_token(1, "admin").unwrap().1;
+    let app = build_router(db.clone());
+    let fixture = include_str!("fixtures/mantis-2.28.4.xml");
+    let xml = format!(
+        "{}{}",
+        fixture.split("<custom_fields>").next().unwrap(),
+        &fixture[fixture.find("<bugnotes>").unwrap()..]
+    )
+    .replace("administrator", "inactive");
+    let res = app
+        .clone()
+        .oneshot(
+            Request::post(format!("/api/rest/issues/xml?project_id={pid}"))
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::from(xml))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let id = db.list_bugs(pid, 0, 1).unwrap()[0].id;
+    assert_eq!(db.list_bugnotes(id, 90).unwrap()[0].reporter_id, 1);
+    db.conn()
+        .execute(
+            "UPDATE mantis_bug_file_table SET filesize=?1 WHERE bug_id=?2",
+            rusqlite::params![i64::MAX, id],
+        )
+        .unwrap();
+    let res = app
+        .oneshot(
+            Request::get(format!("/api/rest/issues/{id}/xml"))
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let body = axum::body::to_bytes(res.into_body(), 4096).await.unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap()["issue_id"],
+        id
+    );
 }

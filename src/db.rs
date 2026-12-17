@@ -11142,7 +11142,7 @@ impl Db {
                         category_id, date_submitted, last_updated, os, os_build,
                         platform, version, fixed_in_version, target_version, build,
                         summary, view_state, sticky, due_date
-                 FROM mantis_bug_table WHERE id > ?1 AND (?2 IS NULL OR project_id=?2)
+                 FROM mantis_bug_table WHERE id > ?1 AND project_id IN (SELECT id FROM mantis_project_table WHERE enabled=1) AND (?2 IS NULL OR project_id=?2)
                  AND (?3 IS NULL OR status=?3) AND (?4 IS NULL OR priority=?4)
                  AND (?5 IS NULL OR severity=?5) ORDER BY id LIMIT 256",
                 )?;

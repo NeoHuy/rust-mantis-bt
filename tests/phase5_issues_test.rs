@@ -524,6 +524,21 @@ async fn test_phase5_issue_files_upload_download_delete_and_guards() {
 
     let app = build_router(db);
 
+    for body in [
+        json!({"target_version":"next"}),
+        json!({"fixed_in_version":"next"}),
+        json!({"resolution":{"id":20}}),
+    ] {
+        let response = send_json(
+            &app,
+            "PATCH",
+            &format!("/api/rest/issues/{bug_id}"),
+            &u.rep_tok,
+            Some(body),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
     // 1. Viewer (10) cannot upload files (403)
     let res = send_json(
         &app,

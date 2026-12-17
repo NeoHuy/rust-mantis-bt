@@ -1097,6 +1097,30 @@ pub async fn rest_update_issue(
         None => None,
     };
 
+    if eff < ACCESS_DEVELOPER
+        && (payload
+            .target_version
+            .as_ref()
+            .is_some_and(|v| v != &bug.target_version)
+            || payload
+                .fixed_in_version
+                .as_ref()
+                .is_some_and(|v| v != &bug.fixed_in_version))
+    {
+        return json_error(
+            StatusCode::FORBIDDEN,
+            "Developer access required for target and fixed versions",
+        );
+    }
+    if requested_status_change.is_none()
+        && requested_resolution.is_some_and(|r| r != bug.resolution)
+        && eff < thresholds.resolve_bug
+    {
+        return json_error(
+            StatusCode::FORBIDDEN,
+            "Insufficient access to change resolution",
+        );
+    }
     if let Some(new_st) = requested_status_change {
         if !transitions.is_transition_allowed(bug.status, new_st) {
             return json_error(

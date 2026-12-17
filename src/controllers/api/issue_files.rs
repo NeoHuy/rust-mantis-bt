@@ -230,7 +230,8 @@ pub async fn rest_list_issue_files(
     let mut remaining = upload_body_limit();
     let mut files_json = Vec::new();
     for f in files {
-        let Some(left) = remaining.checked_sub(f.filesize as usize) else {
+        let encoded = (f.filesize as usize).div_ceil(3).saturating_mul(4);
+        let Some(left) = remaining.checked_sub(encoded) else {
             return json_error(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "Download these files individually",
@@ -240,6 +241,12 @@ pub async fn rest_list_issue_files(
         let Ok(Some((meta, bytes))) = db.get_bug_file(f.id, &dir) else {
             return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Attachment unavailable");
         };
+        if bytes.len() as i64 != f.filesize {
+            return json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Attachment size mismatch",
+            );
+        }
         if meta.bug_id != id {
             return json_error(StatusCode::NOT_FOUND, "Attachment not found");
         }

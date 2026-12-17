@@ -390,7 +390,7 @@ pub fn render_layout_with_refresh(
             <!-- /.page-container --></div>
             <footer class="mantis-footer">
                 <span>{i18n_powered_by} <strong>MantisBT 2.x</strong> (Rust + SQLite Single-Binary Edition)</span>
-                <span>User: {username} ({role})</span>
+                <span>{user_caption}: {username} ({role})</span>
             </footer>
         </div>
     </div>
@@ -409,7 +409,8 @@ pub fn render_layout_with_refresh(
         project_dropdown_items = project_dropdown_items,
         project_options = project_options,
         username = html_escape(&ctx.user.username),
-        role = html_escape(access_level_name),
+        user_caption = tr("User"),
+        role = html_escape(tr(access_level_name)),
         sidebar_html = sidebar_html,
         sub_tabs_html = sub_tabs_html,
         flash_html = flash_html,

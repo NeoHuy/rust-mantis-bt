@@ -16,24 +16,26 @@ use axum::response::Html;
 use std::collections::{BTreeMap, HashMap};
 
 fn status_label(v: i32) -> &'static str {
-    BugStatus::from_i32(v).map(|s| s.as_str()).unwrap_or("new")
+    BugStatus::from_i32(v)
+        .map(|s| crate::views::locale::tr(s.as_str()))
+        .unwrap_or("new")
 }
 
 fn priority_label(v: i32) -> &'static str {
     BugPriority::from_i32(v)
-        .map(|s| s.as_str())
+        .map(|s| crate::views::locale::tr(s.as_str()))
         .unwrap_or("normal")
 }
 
 fn severity_label(v: i32) -> &'static str {
     BugSeverity::from_i32(v)
-        .map(|s| s.as_str())
+        .map(|s| crate::views::locale::tr(s.as_str()))
         .unwrap_or("minor")
 }
 
 fn resolution_label(v: i32) -> &'static str {
     BugResolution::from_i32(v)
-        .map(|s| s.as_str())
+        .map(|s| crate::views::locale::tr(s.as_str()))
         .unwrap_or("open")
 }
 
@@ -454,8 +456,8 @@ fn render_summary_ratio_widget(
             </div>
         </div>"#,
         icon = icon,
-        title = html_escape(title),
-        key_col = html_escape(key_col),
+        title = html_escape(crate::views::locale::tr(title)),
+        key_col = html_escape(crate::views::locale::tr(key_col)),
         rows_html = rows_html,
         i18n_open = crate::views::locale::tr("Open"),
         i18n_resolved = crate::views::locale::tr("Resolved"),
@@ -529,11 +531,13 @@ pub fn render_summary_page(
         &hnd_rows,
     );
 
+    let overview_caption = crate::views::locale::tr("Overview");
+    let total_caption = crate::views::locale::tr("Total Issues");
     let content = format!(
         r#"<div class="section-title"><i class="fa fa-bar-chart-o" aria-hidden="true"></i> {i18n_summary_statistics}</div>
         <div class="widget-box widget-color-blue2">
             <div class="widget-header">
-                <h4 class="widget-title"><i class="fa fa-dashboard" aria-hidden="true"></i> Overview (Total Issues: {})</h4>
+                <h4 class="widget-title"><i class="fa fa-dashboard" aria-hidden="true"></i> {overview_caption} ({total_caption}: {})</h4>
             </div>
             <div class="widget-body">
                 <div class="table-responsive">
@@ -608,6 +612,13 @@ fn render_summary_subnav(active_graphs: bool) -> String {
     )
 }
 
+fn trend_title(days: i64) -> String {
+    if crate::views::locale::language() == "vi" {
+        format!("Xu hướng vấn đề ({days} ngày qua)")
+    } else {
+        format!("Issues Trend (Last {days} Days)")
+    }
+}
 fn render_trend_period_links(base_path: &str, active_days: i64) -> String {
     let mut out = String::from(r#"<div class="inline-flex items-center gap-1">"#);
     for &d in &[7i64, 30, 90, 365] {
@@ -640,7 +651,7 @@ fn render_summary_chart_widget(
             <div class="widget-body overflow-x-auto">{chart_svg}</div>
         </div>"#,
         icon = icon,
-        title = html_escape(title),
+        title = html_escape(crate::views::locale::tr(title)),
         toolbar_html = toolbar_html,
         chart_svg = chart_svg,
     )
@@ -742,9 +753,9 @@ pub fn render_summary_page_extended(
             b.balance.to_string()
         };
         date_rows_html.push_str(&format!(
-            r#"<tr class="{row_cls}"><td>{days} day(s)</td><td>{opened}</td><td>{resolved}</td><td class="{bal_cls}">{bal_str}</td></tr>"#,
+            r#"<tr class="{row_cls}"><td>{days} {day_unit}</td><td>{opened}</td><td>{resolved}</td><td class="{bal_cls}">{bal_str}</td></tr>"#,
             row_cls = row_cls,
-            days = b.days,
+            days = b.days,day_unit=crate::views::locale::tr("day(s)"),
             opened = b.opened,
             resolved = b.resolved,
             bal_cls = bal_cls,
@@ -946,7 +957,7 @@ pub fn render_summary_page_extended(
         &render_donut_chart("Status Distribution", &status_chart_items),
     );
     let trend_widget = render_summary_chart_widget(
-        &format!("Issues Trend (Last {} Days)", summary.trend_days),
+        &trend_title(summary.trend_days),
         "fa-line-chart",
         &render_trend_period_links("/summary_page", summary.trend_days),
         &render_issues_trend_svg("Issues Trend", &summary.trend_points),
@@ -963,11 +974,13 @@ pub fn render_summary_page_extended(
         (String::new(), String::new(), String::new(), String::new())
     };
 
+    let overview_caption = crate::views::locale::tr("Overview");
+    let total_caption = crate::views::locale::tr("Total Issues");
     let content = format!(
         r#"{subnav}
         <div class="widget-box widget-color-blue2">
             <div class="widget-header">
-                <h4 class="widget-title"><i class="fa fa-dashboard" aria-hidden="true"></i> Overview (Total Issues: {total})</h4>
+                <h4 class="widget-title"><i class="fa fa-dashboard" aria-hidden="true"></i> {overview_caption} ({total_caption}: {total})</h4>
             </div>
             <div class="widget-body">
                 <div class="table-responsive">
@@ -1082,7 +1095,7 @@ pub fn render_summary_graph_page(
     );
 
     let trend_widget = render_summary_chart_widget(
-        &format!("Issues Trend (Last {} Days)", summary.trend_days),
+        &trend_title(summary.trend_days),
         "fa-line-chart",
         &render_trend_period_links("/summary_graph_page", summary.trend_days),
         &render_issues_trend_svg("Issues Trend", &summary.trend_points),

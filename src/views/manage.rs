@@ -108,8 +108,8 @@ pub fn render_manage_overview_page_extended(
         config_rows.push_str(&format!(
             r#"<tr class="{}"><td class="label-col">{}</td><td class="input-col">{}</td></tr>"#,
             row_cls,
-            html_escape(k),
-            html_escape(v)
+            html_escape(crate::views::locale::tr(k)),
+            html_escape(crate::views::locale::tr(v))
         ));
     }
 
@@ -181,7 +181,7 @@ pub fn render_manage_overview_page_extended(
                 </div>
                 <div class="widget-body">
                     <div class="table-responsive">
-                        <table class="form-table">
+                        <table class="form-table"><colgroup><col style="width: 38%"><col></colgroup>
                             <tr><td class="label-col">{i18n_rust_mantis_bt_version}</td><td class="input-col"><strong>{}</strong></td></tr>
                             <tr><td class="label-col">{i18n_database_engine}</td><td class="input-col">SQLite ({}, {} bytes)</td></tr>
                             <tr><td class="label-col">{i18n_projects}</td><td class="input-col">{}</td></tr>
@@ -204,7 +204,7 @@ pub fn render_manage_overview_page_extended(
                 </div>
                 <div class="widget-body">
                     <div class="table-responsive">
-                        <table class="form-table">
+                        <table class="form-table"><colgroup><col style="width: 38%"><col></colgroup>
                             {}
                         </table>
                     </div>

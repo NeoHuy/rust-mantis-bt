@@ -85,3 +85,93 @@ async fn login_translates_labels_without_changing_fields() {
     assert!(html.contains("name=\"password\""));
     assert!(html.contains("lang=\"vi\""));
 }
+
+#[tokio::test]
+async fn localized_dashboard_issues_and_standalone_documents() {
+    let db = Db::open_in_memory().unwrap();
+    let pid = db.create_project("Overview", 10, 10, "", true).unwrap();
+    let id = db
+        .create_bug(
+            pid,
+            1,
+            1,
+            "Filters",
+            "Description",
+            "",
+            "",
+            30,
+            50,
+            70,
+            "",
+            "",
+            "",
+            "",
+            10,
+        )
+        .unwrap();
+    let app = build_router(db);
+    let login = app
+        .clone()
+        .oneshot(
+            Request::post("/login")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from("username=administrator&password=root"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let cookie = login.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    for (url, en, vi) in [
+        ("/lost_pwd_page", "Lost Password", "Quên mật khẩu"),
+        (
+            "/my_view_page",
+            "Assigned to Me (Unresolved)",
+            "Giao cho tôi (chưa xử lý)",
+        ),
+        ("/view_all_bug_page", "Viewing Issues", "Danh sách vấn đề"),
+        (
+            &format!("/view_bug_page/{id}"),
+            "View Issue Details",
+            "Chi tiết vấn đề",
+        ),
+        (
+            &format!("/update_bug_page/{id}"),
+            "Update Issue #",
+            "Cập nhật vấn đề #",
+        ),
+        ("/summary_page", "Status Distribution", "Phân bố trạng thái"),
+        ("/print_all_bug_page", "Print Reports", "In báo cáo"),
+    ] {
+        for (lang, label) in [("vi", vi), ("en", en)] {
+            let mut req = Request::get(url).header("accept-language", lang);
+            if url != "/lost_pwd_page" {
+                req = req.header("cookie", cookie);
+            }
+            let res = app
+                .clone()
+                .oneshot(req.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK, "{url}");
+            let html = String::from_utf8(
+                to_bytes(res.into_body(), usize::MAX)
+                    .await
+                    .unwrap()
+                    .to_vec(),
+            )
+            .unwrap();
+            assert!(
+                html.contains(&format!("lang=\"{lang}\"")) && html.contains(label),
+                "{url} {lang} {label}"
+            );
+            if url.starts_with("/update_bug_page/") {
+                assert!(html.contains("value=\"Filters\""));
+            }
+        }
+    }
+}

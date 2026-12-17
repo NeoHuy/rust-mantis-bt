@@ -33,7 +33,7 @@ pub fn format_history_value(
         "status" => {
             if let Ok(code) = trimmed.parse::<i32>() {
                 if let Some(st) = BugStatus::from_i32(code) {
-                    return st.as_str().to_string();
+                    return crate::views::locale::tr(st.as_str()).to_string();
                 }
             }
             trimmed.to_string()
@@ -41,7 +41,7 @@ pub fn format_history_value(
         "resolution" => {
             if let Ok(code) = trimmed.parse::<i32>() {
                 if let Some(res) = BugResolution::from_i32(code) {
-                    return res.as_str().to_string();
+                    return crate::views::locale::tr(res.as_str()).to_string();
                 }
             }
             trimmed.to_string()
@@ -49,7 +49,7 @@ pub fn format_history_value(
         "priority" => {
             if let Ok(code) = trimmed.parse::<i32>() {
                 if let Some(pr) = BugPriority::from_i32(code) {
-                    return pr.as_str().to_string();
+                    return crate::views::locale::tr(pr.as_str()).to_string();
                 }
             }
             trimmed.to_string()
@@ -57,7 +57,7 @@ pub fn format_history_value(
         "severity" => {
             if let Ok(code) = trimmed.parse::<i32>() {
                 if let Some(sev) = BugSeverity::from_i32(code) {
-                    return sev.as_str().to_string();
+                    return crate::views::locale::tr(sev.as_str()).to_string();
                 }
             }
             trimmed.to_string()
@@ -65,7 +65,7 @@ pub fn format_history_value(
         "reproducibility" => {
             if let Ok(code) = trimmed.parse::<i32>() {
                 if let Some(rep) = BugReproducibility::from_i32(code) {
-                    return rep.as_str().to_string();
+                    return crate::views::locale::tr(rep.as_str()).to_string();
                 }
             }
             trimmed.to_string()
@@ -73,7 +73,7 @@ pub fn format_history_value(
         "view_state" => {
             if let Ok(code) = trimmed.parse::<i32>() {
                 if let Some(vs) = ViewState::from_i32(code) {
-                    return vs.as_str().to_string();
+                    return crate::views::locale::tr(vs.as_str()).to_string();
                 }
             }
             trimmed.to_string()
@@ -149,7 +149,7 @@ pub fn render_bug_history_html(
     categories_map: &HashMap<i64, String>,
 ) -> String {
     if history.is_empty() {
-        return "<p>No history entries.</p>".to_string();
+        return format!("<p>{}</p>", crate::views::locale::tr("No history entries."));
     }
     let mut history_html = String::from(if crate::views::locale::language() == "vi" {
         r#"<table class="data-table"><thead><tr><th>Ngày sửa</th><th>Tên đăng nhập</th><th>Trường</th><th>Thay đổi</th></tr></thead><tbody>"#
@@ -162,7 +162,7 @@ pub fn render_bug_history_html(
             .cloned()
             .unwrap_or_else(|| format!("user#{}", h.user_id));
         let change_desc = if h.type_ == 1 && h.field_name.is_empty() {
-            "New Issue".to_string()
+            crate::views::locale::tr("New Issue").to_string()
         } else if h.field_name == "monitor_added" || (h.type_ == 12 && h.field_name.is_empty()) {
             let target = if !h.new_value.is_empty() {
                 h.new_value.clone()
@@ -171,7 +171,11 @@ pub fn render_bug_history_html(
             } else {
                 h.old_value.clone()
             };
-            format!("Monitor Added: {}", html_escape(&target))
+            format!(
+                "{}: {}",
+                crate::views::locale::tr("Monitor Added"),
+                html_escape(&target)
+            )
         } else if h.field_name == "monitor_removed" || (h.type_ == 13 && h.field_name.is_empty()) {
             let target = if !h.old_value.is_empty() {
                 h.old_value.clone()
@@ -180,7 +184,11 @@ pub fn render_bug_history_html(
             } else {
                 h.new_value.clone()
             };
-            format!("Monitor Removed: {}", html_escape(&target))
+            format!(
+                "{}: {}",
+                crate::views::locale::tr("Monitor Removed"),
+                html_escape(&target)
+            )
         } else {
             let formatted_old =
                 format_history_value(&h.field_name, &h.old_value, users_map, categories_map);
@@ -393,6 +401,7 @@ pub fn render_my_view_box_with_meta(
                 String::new()
             };
 
+            let updated_caption = crate::views::locale::tr("Updated");
             rows.push_str(&format!(
                 r#"<tr>
                     <td class="w-32 whitespace-nowrap align-top">
@@ -411,7 +420,7 @@ pub fn render_my_view_box_with_meta(
                             <a href="/view_bug_page/{}" class="font-semibold hover:underline{}">{}</a>{}
                         </div>
                         <div class="text-[11px] text-gray-500 mt-0.5">
-                            {}{} &middot; {} &middot; Updated: {}
+                            {}{} &middot; {} &middot; {updated_caption}: {}
                         </div>
                     </td>
                 </tr>"#,
@@ -464,7 +473,7 @@ pub fn render_my_view_box_with_meta(
         html_escape(widget_id),
         html_escape(icon),
         html_escape(link),
-        html_escape(title),
+        html_escape(crate::views::locale::tr(title)),
         range_badge,
         html_escape(link),
         rows,
@@ -476,45 +485,55 @@ fn describe_timeline_event(
     ev: &TimelineEvent,
     users_map: &HashMap<i64, String>,
 ) -> (&'static str, &'static str, String) {
+    use crate::views::locale::tr;
     if ev.type_ == 1 && ev.field_name.is_empty() {
-        return ("fa-plus", "bg-emerald-600", "created issue".to_string());
+        return ("fa-plus", "bg-emerald-600", tr("created issue").to_string());
     }
     match ev.field_name.as_str() {
         "bugnote_added" => (
             "fa-comment-o",
             "bg-sky-600",
-            "commented on issue".to_string(),
+            tr("commented on issue").to_string(),
         ),
         "bugnote_updated" => (
             "fa-pencil",
             "bg-sky-600",
-            "edited a note on issue".to_string(),
+            tr("edited a note on issue").to_string(),
         ),
         "bugnote_view_state" => (
             "fa-eye-slash",
             "bg-slate-600",
-            "updated note visibility on issue".to_string(),
+            tr("updated note visibility on issue").to_string(),
         ),
         "status" => {
             let old_code = ev.old_value.trim().parse::<i32>().unwrap_or(0);
             let new_code = ev.new_value.trim().parse::<i32>().unwrap_or(0);
             if old_code < 90 && new_code >= 90 {
-                ("fa-power-off", "bg-gray-600", "closed issue".to_string())
+                (
+                    "fa-power-off",
+                    "bg-gray-600",
+                    tr("closed issue").to_string(),
+                )
             } else if old_code < 80 && new_code >= 80 {
                 (
                     "fa-thumbs-o-up",
                     "bg-green-600",
-                    "resolved issue".to_string(),
+                    tr("resolved issue").to_string(),
                 )
             } else if old_code >= 80 && new_code < 80 {
-                ("fa-refresh", "bg-amber-600", "reopened issue".to_string())
+                (
+                    "fa-refresh",
+                    "bg-amber-600",
+                    tr("reopened issue").to_string(),
+                )
             } else {
                 (
                     "fa-exchange",
                     "bg-blue-600",
-                    format!(
-                        "set status to {} on issue",
-                        html_escape(status_label(new_code))
+                    tr("set status to {} on issue").replacen(
+                        "{}",
+                        &html_escape(status_label(new_code)),
+                        1,
                     ),
                 )
             }
@@ -529,50 +548,58 @@ fn describe_timeline_event(
                 (
                     "fa-user",
                     "bg-indigo-600",
-                    format!("assigned to {} on issue", html_escape(&target)),
+                    tr("assigned to {} on issue").replacen("{}", &html_escape(&target), 1),
                 )
             } else {
-                ("fa-user", "bg-slate-500", "unassigned issue".to_string())
+                (
+                    "fa-user",
+                    "bg-slate-500",
+                    tr("unassigned issue").to_string(),
+                )
             }
         }
         "file_added" => (
             "fa-paperclip",
             "bg-teal-600",
-            format!("attached {} to issue", html_escape(&ev.new_value)),
+            tr("attached {} to issue").replacen("{}", &html_escape(&ev.new_value), 1),
         ),
         "file_deleted" => (
             "fa-trash-o",
             "bg-red-600",
-            format!("removed {} from issue", html_escape(&ev.old_value)),
+            tr("removed {} from issue").replacen("{}", &html_escape(&ev.old_value), 1),
         ),
         "tag_attached" => (
             "fa-tag",
             "bg-purple-600",
-            format!("tagged {} on issue", html_escape(&ev.new_value)),
+            tr("tagged {} on issue").replacen("{}", &html_escape(&ev.new_value), 1),
         ),
         "tag_detached" => (
             "fa-tag",
             "bg-slate-500",
-            format!("untagged {} on issue", html_escape(&ev.old_value)),
+            tr("untagged {} on issue").replacen("{}", &html_escape(&ev.old_value), 1),
         ),
         "monitor_added" => (
             "fa-eye",
             "bg-cyan-600",
-            "added monitor on issue".to_string(),
+            tr("added monitor on issue").to_string(),
         ),
         "monitor_removed" => (
             "fa-eye-slash",
             "bg-slate-500",
-            "removed monitor on issue".to_string(),
+            tr("removed monitor on issue").to_string(),
         ),
-        "project_id" => ("fa-arrows", "bg-amber-600", "moved issue".to_string()),
-        "created_from" | "cloned_to" => ("fa-copy", "bg-blue-600", "cloned issue".to_string()),
+        "project_id" => ("fa-arrows", "bg-amber-600", tr("moved issue").to_string()),
+        "created_from" | "cloned_to" => ("fa-copy", "bg-blue-600", tr("cloned issue").to_string()),
         other if !other.is_empty() => (
             "fa-edit",
             "bg-blue-500",
-            format!("updated {} on issue", html_escape(other)),
+            tr("updated {} on issue").replacen("{}", &html_escape(tr(other)), 1),
         ),
-        _ => ("fa-info-circle", "bg-blue-500", "updated issue".to_string()),
+        _ => (
+            "fa-info-circle",
+            "bg-blue-500",
+            tr("updated issue").to_string(),
+        ),
     }
 }
 
@@ -800,7 +827,7 @@ pub fn render_my_view_config_page(
             key = kind.key(),
             checked = checked,
             icon = kind.icon(),
-            label = html_escape(kind.label()),
+            label = html_escape(crate::views::locale::tr(kind.label())),
             desc = html_escape(kind.description()),
             order = entry.order,
         ));
@@ -921,7 +948,10 @@ fn render_sortable_th_with_title(
 
     format!(
         r#"<th class="whitespace-nowrap"{}><a href="{}" class="inline-flex items-center gap-1 text-inherit no-underline hover:underline">{}{}</a></th>"#,
-        title_attr, url, label, caret_icon
+        title_attr,
+        url,
+        crate::views::locale::tr(label),
+        caret_icon
     )
 }
 
@@ -1115,7 +1145,7 @@ fn render_buglist_header_cell(
         "severity" => render_sortable_th(query, "severity", "Severity"),
         "status" => render_sortable_th(query, "status", "Status"),
         "last_updated" => render_sortable_th(query, "last_updated", "Updated"),
-        "summary" => render_sortable_th(query, "summary", "Summary"),
+        "summary" => render_sortable_th(query, "summary", "Issue Summary"),
         "resolution" | "reproducibility" | "view_state" | "date_submitted" | "due_date" => {
             let label = standard_column_label(col).unwrap_or(col);
             render_sortable_th(query, col, label)
@@ -1127,7 +1157,7 @@ fn render_buglist_header_cell(
                     .map(String::as_str)
                     .unwrap_or(other)
             } else {
-                standard_column_label(other).unwrap_or(other)
+                standard_column_label(other).map(crate::views::locale::tr).unwrap_or(other)
             };
             format!(r#"<th class="whitespace-nowrap">{}</th>"#, html_escape(label))
         }
@@ -1959,7 +1989,9 @@ pub fn render_view_all_bug_page(
         };
         priority_opts.push_str(&format!(
             r#"<option value="{}" {}>{}</option>"#,
-            code, sel, name
+            code,
+            sel,
+            crate::views::locale::tr(name)
         ));
     }
 
@@ -1981,7 +2013,9 @@ pub fn render_view_all_bug_page(
         };
         severity_opts.push_str(&format!(
             r#"<option value="{}" {}>{}</option>"#,
-            code, sel, name
+            code,
+            sel,
+            crate::views::locale::tr(name)
         ));
     }
 
@@ -2249,7 +2283,10 @@ pub fn render_view_all_bug_page(
         }
     }
 
-    let mut bulk_handler_opts = String::from(r#"<option value="0">(Unassigned)</option>"#);
+    let mut bulk_handler_opts = format!(
+        r#"<option value="0">({})</option>"#,
+        crate::views::locale::tr("Unassigned")
+    );
     for u in all_users {
         bulk_handler_opts.push_str(&format!(
             r#"<option value="{}">{}</option>"#,
@@ -2401,6 +2438,11 @@ pub fn render_view_all_bug_page(
 
     let version_scope_bar = render_version_scope_bar(filter, query);
 
+    let filter_caption = crate::views::locale::tr("Filters");
+    let quick_search = crate::views::locale::tr("Quick search");
+    let search_caption = crate::views::locale::tr("Search...");
+    let view_caption = crate::views::locale::tr("Viewing Issues");
+    let action_caption = crate::views::locale::tr("Select Action");
     let content = format!(
         r#"{}
         <noscript><style>#filter.collapsed > .widget-body {{ display: block; }}</style></noscript>
@@ -2410,12 +2452,12 @@ pub fn render_view_all_bug_page(
                     <button type="button" data-action="collapse" aria-expanded="false" title="Toggle Filters" class="bg-transparent border-0 text-white cursor-pointer p-0 mr-1">
                         <i class="fa fa-chevron-down" aria-hidden="true"></i>
                     </button>
-                    <i class="fa fa-filter" aria-hidden="true"></i> Filters {}
+                    <i class="fa fa-filter" aria-hidden="true"></i> {filter_caption} {}
                 </h4>
                 <div class="widget-toolbar flex-wrap">
                     <form method="GET" action="/view_all_bug_page" class="inline-flex items-center gap-1.5 m-0">
                         {}
-                        <input type="text" name="q" value="{}" placeholder="Search..." aria-label="Quick search" class="!w-36 sm:!w-44 !py-1 !px-2 text-xs text-gray-800 bg-white">
+                        <input type="text" name="q" value="{}" placeholder="{search_caption}" aria-label="{quick_search}" class="!w-36 sm:!w-44 !py-1 !px-2 text-xs text-gray-800 bg-white">
                         <button type="submit" class="btn btn-white btn-round btn-sm">{i18n_apply_filter}</button>
                     </form>
                     <a class="btn btn-white btn-round btn-sm" href="/view_all_bug_page" title="Reset Filter">
@@ -2571,7 +2613,7 @@ pub fn render_view_all_bug_page(
             <div class="widget-header widget-header-small">
                 <h4 class="widget-title lighter">
                     <i class="fa fa-columns" aria-hidden="true"></i>
-                    Viewing Issues ({})
+                    {view_caption} ({})
                     <span class="badge badge-toolbar-count">{}</span>
                 </h4>
                 <div class="widget-toolbar flex-wrap">
@@ -2613,7 +2655,7 @@ pub fn render_view_all_bug_page(
                         <div class="bulk-action-bar flex flex-wrap gap-2 items-center">
                             <span class="font-bold text-xs text-gray-700">{i18n_action}</span>
                             <select name="action" id="bulk_action_select" class="!w-auto font-semibold text-xs">
-                                <option value="" selected disabled>-- Select Action --</option>
+                                <option value="" selected disabled>-- {action_caption} --</option>
                                 <option value="MOVE">{i18n_move}</option>
                                 <option value="COPY">{i18n_copy}</option>
                                 <option value="ASSIGN">{i18n_assign}</option>
@@ -2948,8 +2990,14 @@ pub fn render_bug_report_page(
         ));
     }
 
-    let mut ver_opts = String::from(r#"<option value="">(none)</option>"#);
-    let mut target_ver_opts = String::from(r#"<option value="">(none)</option>"#);
+    let mut ver_opts = format!(
+        r#"<option value="">{}</option>"#,
+        crate::views::locale::tr("(none)")
+    );
+    let mut target_ver_opts = format!(
+        r#"<option value="">{}</option>"#,
+        crate::views::locale::tr("(none)")
+    );
     let allow_unreleased = effective_access >= crate::models::ACCESS_DEVELOPER;
     for v in versions {
         if v.obsolete == 0 {
@@ -2977,8 +3025,10 @@ pub fn render_bug_report_page(
     };
 
     let assign_to_row = if effective_access >= crate::models::ACCESS_DEVELOPER {
-        let mut user_opts =
-            String::from(r#"<option value="0" selected>(Unassigned / Category Default)</option>"#);
+        let mut user_opts = format!(
+            r#"<option value="0" selected>{}</option>"#,
+            crate::views::locale::tr("(Unassigned / Category Default)")
+        );
         for u in assignable_users {
             let display = if !u.realname.trim().is_empty() {
                 format!("{} ({})", u.username, u.realname)
@@ -3290,7 +3340,9 @@ pub fn render_status_change_form_with_workflow(
         let sel = if is_current { "selected" } else { "" };
         status_opts.push_str(&format!(
             r#"<option value="{}" {}>{}</option>"#,
-            code, sel, name
+            code,
+            sel,
+            crate::views::locale::tr(name)
         ));
     }
 
@@ -3313,7 +3365,9 @@ pub fn render_status_change_form_with_workflow(
         };
         res_opts.push_str(&format!(
             r#"<option value="{}" {}>{}</option>"#,
-            code, sel, name
+            code,
+            sel,
+            crate::views::locale::tr(name)
         ));
     }
 
@@ -3371,7 +3425,7 @@ pub fn render_status_change_form_with_workflow(
         r#"<form method="POST" action="/bug_change_status/{}" class="inline-flex gap-1.5 items-center flex-wrap">
             <label class="m-0 text-xs font-bold text-[#555]">{i18n_status} <select name="new_status" title="Status" class="!w-auto font-normal">{}</select></label>
             <label class="m-0 text-xs font-bold text-[#555]">{i18n_resolution} <select name="resolution" title="Resolution" class="!w-auto font-normal">{}</select></label>
-            <input type="text" name="note" placeholder="Optional status note" class="!w-[150px]">
+            <input type="text" name="note" placeholder="{note_placeholder}" class="!w-[150px]">
             {}
             <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-exchange" aria-hidden="true"></i> {i18n_change_status}</button>
         </form>"#,
@@ -3381,13 +3435,14 @@ pub fn render_status_change_form_with_workflow(
         cf_inputs,
         i18n_status = crate::views::locale::tr("Status:"),
         i18n_resolution = crate::views::locale::tr("Resolution:"),
+        note_placeholder = crate::views::locale::tr("Optional status note"),
         i18n_change_status = crate::views::locale::tr("Change Status"),
     )
 }
 
 pub fn render_dropzone_html(id_suffix: &str, prompt: &str) -> String {
     let id = html_escape(id_suffix);
-    let prompt = html_escape(prompt);
+    let prompt = html_escape(crate::views::locale::tr(prompt));
     format!(
         r#"<div id="dropzone-{id}" class="mantis-dropzone" data-dropzone data-dropzone-input="file-input-{id}" data-dropzone-list="file-list-{id}">
             <input type="file" name="file" id="file-input-{id}" class="mantis-dropzone-input" multiple>
@@ -3415,7 +3470,10 @@ pub fn render_upload_form_html(bug_id: i64) -> String {
 
 pub fn render_monitors_html(monitors: &[User], bug_id: i64) -> String {
     if monitors.is_empty() {
-        return "<p>No users monitoring this issue.</p>".to_string();
+        return format!(
+            "<p>{}</p>",
+            crate::views::locale::tr("No users monitoring this issue.")
+        );
     }
     let mut out = String::from(r#"<div class="monitor-pill-list">"#);
     for m in monitors {
@@ -3566,8 +3624,8 @@ fn render_collapsible_widget_box(
         id_attr = id_attr,
         wid = html_escape(widget_id),
         icon = html_escape(icon_class),
-        title = html_escape(title),
-        title_attr = html_escape(title),
+        title = html_escape(crate::views::locale::tr(title)),
+        title_attr = html_escape(crate::views::locale::tr(title)),
         extra_toolbar = extra_toolbar_html,
         body = body_html,
         toolbox = toolbox
@@ -3637,7 +3695,10 @@ pub fn render_bug_action_toolbar_with_workflow(
     }
 
     if eff >= thresholds.assign_bug {
-        let mut user_opts = String::from(r#"<option value="0">(Unassigned)</option>"#);
+        let mut user_opts = format!(
+            r#"<option value="0">({})</option>"#,
+            crate::views::locale::tr("Unassigned")
+        );
         let mut found_handler = bug.handler_id <= 0;
         for u in users {
             let sel = if u.id == bug.handler_id {
@@ -3958,9 +4019,9 @@ pub fn render_view_bug_page(
         i18n_send_a_reminder = crate::views::locale::tr("Send a Reminder"),
 ));
     }
-    jump_toolbar.push_str(
-        r##"<a class="btn btn-white btn-round btn-sm" href="#bugnotes"><i class="fa fa-comments" aria-hidden="true"></i> Jump to Notes</a>
-        <a class="btn btn-white btn-round btn-sm" href="#history"><i class="fa fa-history" aria-hidden="true"></i> Jump to History</a>"##,
+    jump_toolbar.push_str(&format!(
+        r##"<a class="btn btn-white btn-round btn-sm" href="#bugnotes"><i class="fa fa-comments" aria-hidden="true"></i> {notes_jump}</a>
+        <a class="btn btn-white btn-round btn-sm" href="#history"><i class="fa fa-history" aria-hidden="true"></i> {history_jump}</a>"##,notes_jump=crate::views::locale::tr("Jump to Notes"),history_jump=crate::views::locale::tr("Jump to History")),
     );
 
     let details_body = format!(
@@ -4058,7 +4119,7 @@ pub fn render_view_bug_page(
         sticky_badge,
         html_escape(proj_name),
         html_escape(cat_name),
-        html_escape(view_state_str),
+        html_escape(crate::views::locale::tr(view_state_str)),
         format_timestamp(bug.date_submitted),
         format_timestamp(bug.last_updated),
         html_escape(reporter_name),
@@ -4104,7 +4165,7 @@ pub fn render_view_bug_page(
         i18n_target_version = crate::views::locale::tr("Target Version"),
         i18n_fixed_in_version = crate::views::locale::tr("Fixed in Version"),
         i18n_product_build = crate::views::locale::tr("Product Build"),
-        i18n_summary = crate::views::locale::tr("Summary"),
+        i18n_summary = crate::views::locale::tr("Issue Summary"),
         i18n_description = crate::views::locale::tr("Description"),
         i18n_steps_to_reproduce = crate::views::locale::tr("Steps To Reproduce"),
         i18n_additional_information = crate::views::locale::tr("Additional Information"),
@@ -4115,7 +4176,11 @@ pub fn render_view_bug_page(
         "view_bug_details",
         None,
         "fa-bars",
-        &format!("View Issue Details [#{:07}]", bug.id),
+        &format!(
+            "{} [#{:07}]",
+            crate::views::locale::tr("View Issue Details"),
+            bug.id
+        ),
         &jump_toolbar,
         &details_body,
         Some(actions_html),
@@ -4216,7 +4281,12 @@ pub fn render_view_bug_page(
         history_box
     );
 
-    render_layout(&format!("Issue #{:07}", bug.id), ctx, flash_msg, &content)
+    render_layout(
+        &format!("{} #{:07}", crate::views::locale::tr("Issue"), bug.id),
+        ctx,
+        flash_msg,
+        &content,
+    )
 }
 
 fn render_version_select_options(
@@ -4224,8 +4294,9 @@ fn render_version_select_options(
     current_value: &str,
     unreleased_only: bool,
 ) -> String {
+    let none_label = crate::views::locale::tr("(none)");
     let mut out = format!(
-        r#"<option value="" {}>(none)</option>"#,
+        r#"<option value="" {}>{none_label}</option>"#,
         if current_value.is_empty() {
             "selected"
         } else {
@@ -4288,6 +4359,8 @@ pub fn render_update_bug_page(
     let fixed_ver_opts = render_version_select_options(versions, &bug.fixed_in_version, false);
     let target_ver_opts = render_version_select_options(versions, &bug.target_version, true);
 
+    let required_caption = crate::views::locale::tr("* required");
+    let update_caption = crate::views::locale::tr("Update Issue");
     let content = format!(
         r#"<form method="POST" action="/update_bug/{}">
             <input type="hidden" name="last_updated" value="{}">
@@ -4295,7 +4368,7 @@ pub fn render_update_bug_page(
                 <div class="widget-header widget-header-small">
                     <h4 class="widget-title lighter">
                         <i class="ace-icon fa fa-pencil" aria-hidden="true"></i>
-                        Update Issue #{:07}
+                        {update_caption} #{:07}
                     </h4>
                     <div class="widget-toolbar">
                         <a class="btn btn-white btn-round btn-sm" href="/view_bug_page/{}"><i class="fa fa-arrow-left" aria-hidden="true"></i> {i18n_back_to_issue}</a>
@@ -4416,7 +4489,7 @@ pub fn render_update_bug_page(
                             <button type="submit" class="btn btn-primary btn-white btn-round"><i class="fa fa-check" aria-hidden="true"></i> {i18n_update_information}</button>
                             <a href="/view_bug_page/{}" class="btn btn-white btn-round">{i18n_back_to_issue}</a>
                         </div>
-                        <span class="required">* required</span>
+                        <span class="required">{required_caption}</span>
                     </div>
                 </div>
             </div>
@@ -4522,14 +4595,23 @@ pub fn render_update_bug_page(
         i18n_view_status = crate::views::locale::tr("View Status"),
         i18n_public = crate::views::locale::tr("public"),
         i18n_private = crate::views::locale::tr("private"),
-        i18n_summary = crate::views::locale::tr("Summary"),
+        i18n_summary = crate::views::locale::tr("Issue Summary"),
         i18n_description = crate::views::locale::tr("Description"),
         i18n_steps_to_reproduce = crate::views::locale::tr("Steps To Reproduce"),
         i18n_additional_information = crate::views::locale::tr("Additional Information"),
         i18n_update_information = crate::views::locale::tr("Update Information"),
     );
 
-    render_layout(&format!("Update Issue #{:07}", bug.id), ctx, None, &content)
+    render_layout(
+        &format!(
+            "{} #{:07}",
+            crate::views::locale::tr("Update Issue"),
+            bug.id
+        ),
+        ctx,
+        None,
+        &content,
+    )
 }
 
 pub fn render_bug_tags_html(
@@ -4618,7 +4700,7 @@ pub fn render_bug_files_html(files_with_previews: &[(&BugFile, String)], eff: i3
 
 pub fn render_bug_relationships_html(rels: &[BugRelationship], eff: i32) -> String {
     if rels.is_empty() {
-        return "<p>No relationships.</p>".to_string();
+        return format!("<p>{}</p>", crate::views::locale::tr("No relationships."));
     }
     let mut rels_html = String::from(if crate::views::locale::language() == "vi" {
         r#"<table class="data-table"><thead><tr><th>Quan hệ</th><th>Vấn đề đích</th><th>Thao tác</th></tr></thead><tbody>"#
@@ -4783,7 +4865,7 @@ pub fn render_bugnotes_cards(
             };
             actions.push(format!(
                 r#"<form method="POST" action="/bugnote_set_view_state/{}" class="inline-form"><input type="hidden" name="view_state" value="{}"><button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa {}" aria-hidden="true"></i> {}</button></form>"#,
-                n.id, next_vs, lock_icon, btn_label
+                n.id, next_vs, lock_icon, crate::views::locale::tr(btn_label)
             ));
         }
 
@@ -5274,7 +5356,7 @@ pub fn render_bug_clone_page(
         i18n_back_to_issue = crate::views::locale::tr("Back To Issue"),
         i18n_source_project = crate::views::locale::tr("Source Project"),
         i18n_target_project = crate::views::locale::tr("Target Project"),
-        i18n_summary = crate::views::locale::tr("Summary"),
+        i18n_summary = crate::views::locale::tr("Issue Summary"),
         i18n_priority_severity = crate::views::locale::tr("Priority / Severity"),
         i18n_copy_options = crate::views::locale::tr("Copy Options"),
         i18n_copy_relationships = crate::views::locale::tr("Copy Relationships"),
@@ -5375,7 +5457,7 @@ pub fn render_bug_move_page(
         i18n_current_project = crate::views::locale::tr("Current Project"),
         i18n_target_project = crate::views::locale::tr("Target Project"),
         i18n_if_the_issue_s_current_category_is_ = crate::views::locale::tr("If the issue's current category is not available in the target project, it will be automatically reset to the target project's default category."),
-        i18n_summary = crate::views::locale::tr("Summary"),
+        i18n_summary = crate::views::locale::tr("Issue Summary"),
         i18n_move_issue = crate::views::locale::tr("Move Issue"),
         i18n_cancel = crate::views::locale::tr("Cancel"),
 );
@@ -5523,7 +5605,12 @@ pub fn render_print_all_bug_page(
         .unwrap_or_default();
 
     let mut th_html = String::new();
-    for h in headers {
+    for (index, h) in headers.iter().enumerate() {
+        let h = match col_keys.get(index).map(String::as_str) {
+            Some("summary") => crate::views::locale::tr("Issue Summary"),
+            Some(key) if standard_column_label(key).is_some() => crate::views::locale::tr(h),
+            _ => h,
+        };
         th_html.push_str(&format!(
             r#"<th class="whitespace-nowrap">{}</th>"#,
             html_escape(h)
@@ -5585,13 +5672,18 @@ pub fn render_print_all_bug_page(
         }
     }
 
+    let lang = crate::views::locale::language();
+    let report_title = crate::views::locale::tr("MantisBT Issue Report");
+    let user_caption = crate::views::locale::tr("User");
+    let total_caption = crate::views::locale::tr("Total Issues");
+    let print_caption = crate::views::locale::tr("Print Reports");
     let html = format!(
         r#"<!DOCTYPE html>
-<html lang="en">
+<html lang="{lang}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Print Reports ({project_title}) - MantisBT</title>
+    <title>{print_caption} ({project_title}) - MantisBT</title>
     <link rel="icon" type="image/png" href="/images/mantis_logo.png">
     <link rel="stylesheet" href="/assets/tailwind.css?v={asset_ver}">
     <link rel="stylesheet" href="/assets/font-awesome.min.css?v={asset_ver}">
@@ -5613,8 +5705,8 @@ pub fn render_print_all_bug_page(
         </a>
     </div>
     <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h1 class="text-lg font-bold m-0">MantisBT Issue Report — {project_title}</h1>
-        <span class="text-xs text-gray-600">User: {username} | Total Issues: {count}</span>
+        <h1 class="text-lg font-bold m-0">{report_title} — {project_title}</h1>
+        <span class="text-xs text-gray-600">{user_caption}: {username} | {total_caption}: {count}</span>
     </div>
     {truncated_notice}
     <div class="table-responsive">

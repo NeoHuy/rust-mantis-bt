@@ -351,9 +351,10 @@ pub fn render_manage_tabs(ctx: &AuthContext, active_tab: &str) -> String {
 /// Render the 503 Maintenance Mode HTML page.
 pub fn render_maintenance_page(message: &str) -> Response {
     let escaped_msg = html_escape(message);
+    let lang = crate::views::locale::language();
     let html = format!(
         r#"<!DOCTYPE html>
-<html lang="en">
+<html lang="{lang}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">

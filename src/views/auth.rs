@@ -207,9 +207,10 @@ pub fn render_signup_success_page(username: &str) -> Html<String> {
     );
 
     let asset_ver = env!("CARGO_PKG_VERSION");
+    let lang = crate::views::locale::language();
     let html = format!(
         r#"<!DOCTYPE html>
-<html lang="en">
+<html lang="{lang}">
 <head>
     <meta charset="utf-8">
     <meta http-equiv="refresh" content="5;url=/my_view_page">
@@ -308,9 +309,10 @@ pub fn render_account_page(ctx: &AuthContext, flash: Option<&str>) -> Html<Strin
 
 fn render_public_auth_card(title: &str, body_html: &str) -> Html<String> {
     let asset_ver = env!("CARGO_PKG_VERSION");
+    let lang = crate::views::locale::language();
     Html(format!(
         r#"<!DOCTYPE html>
-<html lang="en">
+<html lang="{lang}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -332,7 +334,7 @@ fn render_public_auth_card(title: &str, body_html: &str) -> Html<String> {
     </div>
 </body>
 </html>"#,
-        title = html_escape(title),
+        title = html_escape(crate::views::locale::tr(title)),
         asset_ver = asset_ver,
         body_html = body_html,
     ))

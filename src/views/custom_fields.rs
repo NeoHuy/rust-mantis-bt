@@ -367,7 +367,7 @@ pub fn render_manage_custom_field_page(
     let mut rows_html = String::new();
     if fields.is_empty() {
         rows_html.push_str(
-            r#"<tr><td colspan="5" class="text-center py-3 text-gray-500">No custom fields defined.</td></tr>"#,
+            if crate::views::locale::language()=="vi" {r#"<tr><td colspan="5" class="text-center py-3 text-gray-500">Chưa có trường tùy chỉnh.</td></tr>"#} else {r#"<tr><td colspan="5" class="text-center py-3 text-gray-500">No custom fields defined.</td></tr>"#},
         );
     } else {
         for (idx, (cf, linked_count)) in fields.iter().enumerate() {
@@ -409,11 +409,11 @@ pub fn render_manage_custom_field_page(
                     <table class="data-table">
                         <thead>
                             <tr>
-                                <th>Name</th>
-                                <th>Linked Projects</th>
-                                <th>Type</th>
-                                <th>Possible Values</th>
-                                <th>Default Value</th>
+                                <th>{i18n_name}</th>
+                                <th>{i18n_linked_projects}</th>
+                                <th>{i18n_type}</th>
+                                <th>{i18n_possible_values}</th>
+                                <th>{i18n_default_value}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -425,18 +425,18 @@ pub fn render_manage_custom_field_page(
         </div>
         <div class="widget-box widget-color-blue2">
             <div class="widget-header">
-                <h4 class="widget-title"><i class="fa fa-plus-circle" aria-hidden="true"></i> New Custom Field</h4>
+                <h4 class="widget-title"><i class="fa fa-plus-circle" aria-hidden="true"></i> {i18n_new_custom_field}</h4>
             </div>
             <div class="widget-body">
                 <form method="POST" action="/manage_custom_field_create">
                     <div class="table-responsive">
                         <table class="form-table">
                             <tr>
-                                <td class="label-col">Name <span class="required">*</span></td>
+                                <td class="label-col">{i18n_name} <span class="required">*</span></td>
                                 <td class="input-col"><input type="text" name="name" required></td>
                             </tr>
                             <tr>
-                                <td class="label-col">Type</td>
+                                <td class="label-col">{i18n_type}</td>
                                 <td class="input-col">
                                     <select name="field_type">
                                         {}
@@ -444,15 +444,15 @@ pub fn render_manage_custom_field_page(
                                 </td>
                             </tr>
                         <tr>
-                            <td class="label-col">Possible Values (pipe | separated)</td>
+                            <td class="label-col">{i18n_possible_values_pipe_separated}</td>
                             <td class="input-col"><input type="text" name="possible_values"></td>
                         </tr>
                         <tr>
-                            <td class="label-col">Default Value</td>
+                            <td class="label-col">{i18n_default_value}</td>
                             <td class="input-col"><input type="text" name="default_value"></td>
                         </tr>
                         <tr>
-                            <td class="label-col">Min / Max Length</td>
+                            <td class="label-col">{i18n_min_max_length}</td>
                             <td class="input-col">
                                 <div class="flex flex-wrap items-center gap-2">
                                     <input type="text" name="length_min" value="0" class="!w-20" aria-label="Minimum length">
@@ -461,41 +461,64 @@ pub fn render_manage_custom_field_page(
                             </td>
                         </tr>
                         <tr>
-                            <td class="label-col">Regular Expression <small class="text-gray-500 font-normal">(metadata)</small></td>
+                            <td class="label-col">{i18n_regular_expression} <small class="text-gray-500 font-normal">(metadata)</small></td>
                             <td class="input-col"><input type="text" name="valid_regexp"></td>
                         </tr>
                         <tr>
-                            <td class="label-col">Access Levels</td>
+                            <td class="label-col">{i18n_access_levels}</td>
                             <td class="input-col">
                                 <div class="flex flex-wrap items-center gap-3">
-                                    <label class="inline-flex items-center gap-1.5">Read: <input type="number" name="access_level_r" value="10" class="!w-20"></label>
-                                    <label class="inline-flex items-center gap-1.5">Write: <input type="number" name="access_level_rw" value="25" class="!w-20"></label>
+                                    <label class="inline-flex items-center gap-1.5">{i18n_read} <input type="number" name="access_level_r" value="10" class="!w-20"></label>
+                                    <label class="inline-flex items-center gap-1.5">{i18n_write} <input type="number" name="access_level_rw" value="25" class="!w-20"></label>
                                 </div>
                             </td>
                         </tr>
                         <tr>
-                            <td class="label-col">Options</td>
+                            <td class="label-col">{i18n_options}</td>
                             <td class="input-col space-y-1">
-                                <label class="block cursor-pointer"><input type="checkbox" name="display_report" value="1" checked> Display When Reporting</label>
-                                <label class="block cursor-pointer"><input type="checkbox" name="display_update" value="1" checked> Display When Updating</label>
-                                <label class="block cursor-pointer"><input type="checkbox" name="display_resolved" value="1"> Display When Resolving</label>
-                                <label class="block cursor-pointer"><input type="checkbox" name="display_closed" value="1"> Display When Closing</label>
-                                <label class="block cursor-pointer"><input type="checkbox" name="require_report" value="1"> Required On Report</label>
-                                <label class="block cursor-pointer"><input type="checkbox" name="require_update" value="1"> Required On Update</label>
-                                <label class="block cursor-pointer"><input type="checkbox" name="require_resolved" value="1"> Required On Resolving</label>
-                                <label class="block cursor-pointer"><input type="checkbox" name="require_closed" value="1"> Required On Closing</label>
+                                <label class="block cursor-pointer"><input type="checkbox" name="display_report" value="1" checked> {i18n_display_when_reporting}</label>
+                                <label class="block cursor-pointer"><input type="checkbox" name="display_update" value="1" checked> {i18n_display_when_updating}</label>
+                                <label class="block cursor-pointer"><input type="checkbox" name="display_resolved" value="1"> {i18n_display_when_resolving}</label>
+                                <label class="block cursor-pointer"><input type="checkbox" name="display_closed" value="1"> {i18n_display_when_closing}</label>
+                                <label class="block cursor-pointer"><input type="checkbox" name="require_report" value="1"> {i18n_required_on_report}</label>
+                                <label class="block cursor-pointer"><input type="checkbox" name="require_update" value="1"> {i18n_required_on_update}</label>
+                                <label class="block cursor-pointer"><input type="checkbox" name="require_resolved" value="1"> {i18n_required_on_resolving}</label>
+                                <label class="block cursor-pointer"><input type="checkbox" name="require_closed" value="1"> {i18n_required_on_closing}</label>
                             </td>
                         </tr>
                     </table>
                     </div>
-                    <button type="submit" class="btn btn-primary mt-3"><i class="fa fa-plus" aria-hidden="true"></i> Create Custom Field</button>
+                    <button type="submit" class="btn btn-primary mt-3"><i class="fa fa-plus" aria-hidden="true"></i> {i18n_create_custom_field}</button>
                 </form>
             </div>
         </div>"#,
         err_banner,
         fields.len(),
         rows_html,
-        render_custom_field_type_options(0)
+        render_custom_field_type_options(0),
+        i18n_name = crate::views::locale::tr("Name"),
+        i18n_linked_projects = crate::views::locale::tr("Linked Projects"),
+        i18n_type = crate::views::locale::tr("Type"),
+        i18n_possible_values = crate::views::locale::tr("Possible Values"),
+        i18n_default_value = crate::views::locale::tr("Default Value"),
+        i18n_new_custom_field = crate::views::locale::tr("New Custom Field"),
+        i18n_possible_values_pipe_separated =
+            crate::views::locale::tr("Possible Values (pipe | separated)"),
+        i18n_min_max_length = crate::views::locale::tr("Min / Max Length"),
+        i18n_regular_expression = crate::views::locale::tr("Regular Expression"),
+        i18n_access_levels = crate::views::locale::tr("Access Levels"),
+        i18n_read = crate::views::locale::tr("Read:"),
+        i18n_write = crate::views::locale::tr("Write:"),
+        i18n_options = crate::views::locale::tr("Options"),
+        i18n_display_when_reporting = crate::views::locale::tr("Display When Reporting"),
+        i18n_display_when_updating = crate::views::locale::tr("Display When Updating"),
+        i18n_display_when_resolving = crate::views::locale::tr("Display When Resolving"),
+        i18n_display_when_closing = crate::views::locale::tr("Display When Closing"),
+        i18n_required_on_report = crate::views::locale::tr("Required On Report"),
+        i18n_required_on_update = crate::views::locale::tr("Required On Update"),
+        i18n_required_on_resolving = crate::views::locale::tr("Required On Resolving"),
+        i18n_required_on_closing = crate::views::locale::tr("Required On Closing"),
+        i18n_create_custom_field = crate::views::locale::tr("Create Custom Field"),
     );
 
     render_layout("Manage Custom Fields", ctx, msg, &content)
@@ -510,7 +533,7 @@ pub fn render_manage_custom_field_edit_page(
 ) -> Html<String> {
     let mut linked_rows = String::new();
     if linked.is_empty() {
-        linked_rows.push_str(r#"<tr><td colspan="3" class="text-center py-3 text-gray-500">Not linked to any projects.</td></tr>"#);
+        linked_rows.push_str(if crate::views::locale::language()=="vi" {r#"<tr><td colspan="3" class="text-center py-3 text-gray-500">Chưa liên kết với dự án nào.</td></tr>"#} else {r#"<tr><td colspan="3" class="text-center py-3 text-gray-500">Not linked to any projects.</td></tr>"#});
     } else {
         for (idx, (p, seq)) in linked.iter().enumerate() {
             let row_cls = if idx % 2 == 0 { "row-1" } else { "row-2" };
@@ -520,7 +543,7 @@ pub fn render_manage_custom_field_edit_page(
                     <td>{}</td>
                     <td>
                         <form method="POST" action="/manage_custom_field_proj_remove/{}/{}" class="inline-block m-0" data-confirm="Unlink project from this custom field?">
-                            <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-unlink" aria-hidden="true"></i> Unlink</button>
+                            <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-unlink" aria-hidden="true"></i> {i18n_unlink}</button>
                         </form>
                     </td>
                 </tr>"#,
@@ -529,7 +552,9 @@ pub fn render_manage_custom_field_edit_page(
                 seq,
                 cf.id,
                 p.id
-            ));
+            ,
+        i18n_unlink = crate::views::locale::tr("Unlink"),
+));
         }
     }
 
@@ -552,11 +577,11 @@ pub fn render_manage_custom_field_edit_page(
                     <div class="table-responsive">
                         <table class="form-table">
                             <tr>
-                                <td class="label-col">Name <span class="required">*</span></td>
+                                <td class="label-col">{i18n_name} <span class="required">*</span></td>
                                 <td class="input-col"><input type="text" name="name" value="{}" required></td>
                             </tr>
                             <tr>
-                                <td class="label-col">Type</td>
+                                <td class="label-col">{i18n_type}</td>
                                 <td class="input-col">
                                     <select name="field_type">
                                         {}
@@ -564,15 +589,15 @@ pub fn render_manage_custom_field_edit_page(
                                 </td>
                             </tr>
                         <tr>
-                            <td class="label-col">Possible Values</td>
+                            <td class="label-col">{i18n_possible_values}</td>
                             <td class="input-col"><input type="text" name="possible_values" value="{}"></td>
                         </tr>
                         <tr>
-                            <td class="label-col">Default Value</td>
+                            <td class="label-col">{i18n_default_value}</td>
                             <td class="input-col"><input type="text" name="default_value" value="{}"></td>
                         </tr>
                         <tr>
-                            <td class="label-col">Min / Max Length</td>
+                            <td class="label-col">{i18n_min_max_length}</td>
                             <td class="input-col">
                                 <div class="flex flex-wrap items-center gap-2">
                                     <input type="text" name="length_min" value="{}" class="!w-20" aria-label="Minimum length">
@@ -581,60 +606,60 @@ pub fn render_manage_custom_field_edit_page(
                             </td>
                         </tr>
                         <tr>
-                            <td class="label-col">Regular Expression <small class="text-gray-500 font-normal">(metadata)</small></td>
+                            <td class="label-col">{i18n_regular_expression} <small class="text-gray-500 font-normal">(metadata)</small></td>
                             <td class="input-col"><input type="text" name="valid_regexp" value="{}"></td>
                         </tr>
                         <tr>
-                            <td class="label-col">Access Levels</td>
+                            <td class="label-col">{i18n_access_levels}</td>
                             <td class="input-col">
                                 <div class="flex flex-wrap items-center gap-3">
-                                    <label class="inline-flex items-center gap-1.5">Read: <input type="number" name="access_level_r" value="{}" class="!w-20"></label>
-                                    <label class="inline-flex items-center gap-1.5">Write: <input type="number" name="access_level_rw" value="{}" class="!w-20"></label>
+                                    <label class="inline-flex items-center gap-1.5">{i18n_read} <input type="number" name="access_level_r" value="{}" class="!w-20"></label>
+                                    <label class="inline-flex items-center gap-1.5">{i18n_write} <input type="number" name="access_level_rw" value="{}" class="!w-20"></label>
                                 </div>
                             </td>
                         </tr>
                         <tr>
-                            <td class="label-col">Options</td>
+                            <td class="label-col">{i18n_options}</td>
                             <td class="input-col space-y-1">
-                                <label class="block cursor-pointer"><input type="checkbox" name="display_report" value="1" {}> Display When Reporting</label>
-                                <label class="block cursor-pointer"><input type="checkbox" name="display_update" value="1" {}> Display When Updating</label>
-                                <label class="block cursor-pointer"><input type="checkbox" name="display_resolved" value="1" {}> Display When Resolving</label>
-                                <label class="block cursor-pointer"><input type="checkbox" name="display_closed" value="1" {}> Display When Closing</label>
-                                <label class="block cursor-pointer"><input type="checkbox" name="require_report" value="1" {}> Required On Report</label>
-                                <label class="block cursor-pointer"><input type="checkbox" name="require_update" value="1" {}> Required On Update</label>
-                                <label class="block cursor-pointer"><input type="checkbox" name="require_resolved" value="1" {}> Required On Resolving</label>
-                                <label class="block cursor-pointer"><input type="checkbox" name="require_closed" value="1" {}> Required On Closing</label>
+                                <label class="block cursor-pointer"><input type="checkbox" name="display_report" value="1" {}> {i18n_display_when_reporting}</label>
+                                <label class="block cursor-pointer"><input type="checkbox" name="display_update" value="1" {}> {i18n_display_when_updating}</label>
+                                <label class="block cursor-pointer"><input type="checkbox" name="display_resolved" value="1" {}> {i18n_display_when_resolving}</label>
+                                <label class="block cursor-pointer"><input type="checkbox" name="display_closed" value="1" {}> {i18n_display_when_closing}</label>
+                                <label class="block cursor-pointer"><input type="checkbox" name="require_report" value="1" {}> {i18n_required_on_report}</label>
+                                <label class="block cursor-pointer"><input type="checkbox" name="require_update" value="1" {}> {i18n_required_on_update}</label>
+                                <label class="block cursor-pointer"><input type="checkbox" name="require_resolved" value="1" {}> {i18n_required_on_resolving}</label>
+                                <label class="block cursor-pointer"><input type="checkbox" name="require_closed" value="1" {}> {i18n_required_on_closing}</label>
                             </td>
                         </tr>
                     </table>
                     </div>
                     <div class="mt-3.5 flex flex-wrap gap-2">
-                        <button type="submit" class="btn btn-primary"><i class="fa fa-save" aria-hidden="true"></i> Update Custom Field</button>
-                        <a href="/manage_custom_field_page" class="btn btn-white btn-round">Back to Custom Fields</a>
+                        <button type="submit" class="btn btn-primary"><i class="fa fa-save" aria-hidden="true"></i> {i18n_update_custom_field}</button>
+                        <a href="/manage_custom_field_page" class="btn btn-white btn-round">{i18n_back_to_custom_fields}</a>
                     </div>
                 </form>
                 <div class="mt-3 pt-3 border-t border-[#e0e6ed]">
                     <form method="POST" action="/manage_custom_field_delete/{}" class="inline-block m-0" data-confirm="Delete this custom field? This cannot be undone.">
-                        <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> Delete Custom Field</button>
+                        <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> {i18n_delete_custom_field}</button>
                     </form>
                 </div>
             </div>
         </div>
         <div class="widget-box widget-color-blue2">
             <div class="widget-header">
-                <h4 class="widget-title"><i class="fa fa-link" aria-hidden="true"></i> Linked Projects</h4>
+                <h4 class="widget-title"><i class="fa fa-link" aria-hidden="true"></i> {i18n_linked_projects}</h4>
             </div>
             <div class="widget-body">
                 <div class="table-responsive">
                     <table class="data-table">
-                        <thead><tr><th>Project</th><th>Sequence</th><th>Actions</th></tr></thead>
+                        <thead><tr><th>{i18n_project}</th><th>{i18n_sequence}</th><th>{i18n_actions}</th></tr></thead>
                         <tbody>{}</tbody>
                     </table>
                 </div>
                 <form method="POST" action="/manage_custom_field_proj_add/{}" class="flex flex-wrap gap-2 items-center mt-3">
                     <select name="project_id" class="!w-auto">{}</select>
                     <input type="text" name="sequence" value="0" class="!w-20" placeholder="Seq">
-                    <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-link" aria-hidden="true"></i> Link Project</button>
+                    <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-link" aria-hidden="true"></i> {i18n_link_project}</button>
                 </form>
             </div>
         </div>"#,
@@ -692,7 +717,33 @@ pub fn render_manage_custom_field_edit_page(
         cf.id,
         linked_rows,
         cf.id,
-        proj_opts
+        proj_opts,
+        i18n_name = crate::views::locale::tr("Name"),
+        i18n_type = crate::views::locale::tr("Type"),
+        i18n_possible_values = crate::views::locale::tr("Possible Values"),
+        i18n_default_value = crate::views::locale::tr("Default Value"),
+        i18n_min_max_length = crate::views::locale::tr("Min / Max Length"),
+        i18n_regular_expression = crate::views::locale::tr("Regular Expression"),
+        i18n_access_levels = crate::views::locale::tr("Access Levels"),
+        i18n_read = crate::views::locale::tr("Read:"),
+        i18n_write = crate::views::locale::tr("Write:"),
+        i18n_options = crate::views::locale::tr("Options"),
+        i18n_display_when_reporting = crate::views::locale::tr("Display When Reporting"),
+        i18n_display_when_updating = crate::views::locale::tr("Display When Updating"),
+        i18n_display_when_resolving = crate::views::locale::tr("Display When Resolving"),
+        i18n_display_when_closing = crate::views::locale::tr("Display When Closing"),
+        i18n_required_on_report = crate::views::locale::tr("Required On Report"),
+        i18n_required_on_update = crate::views::locale::tr("Required On Update"),
+        i18n_required_on_resolving = crate::views::locale::tr("Required On Resolving"),
+        i18n_required_on_closing = crate::views::locale::tr("Required On Closing"),
+        i18n_update_custom_field = crate::views::locale::tr("Update Custom Field"),
+        i18n_back_to_custom_fields = crate::views::locale::tr("Back to Custom Fields"),
+        i18n_delete_custom_field = crate::views::locale::tr("Delete Custom Field"),
+        i18n_linked_projects = crate::views::locale::tr("Linked Projects"),
+        i18n_project = crate::views::locale::tr("Project"),
+        i18n_sequence = crate::views::locale::tr("Sequence"),
+        i18n_actions = crate::views::locale::tr("Actions"),
+        i18n_link_project = crate::views::locale::tr("Link Project"),
     );
 
     render_layout("Edit Custom Field", ctx, msg, &content)

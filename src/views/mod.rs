@@ -9,6 +9,7 @@ pub mod filters;
 pub mod formatting;
 pub mod jira;
 pub mod layout;
+pub mod locale;
 pub mod manage;
 pub mod planning;
 pub mod prefs;
@@ -90,11 +91,22 @@ pub fn format_rfc2822_timestamp(ts: i64) -> String {
     )
 }
 
-/// Convert Unix timestamp (seconds) to `YYYY-MM-DD HH:MM` in UTC using Howard Hinnant's civil calendar algorithm.
+/// Format web timestamps using the effective project or account timezone.
 pub fn format_timestamp(ts: i64) -> String {
     if ts <= 0 {
         return "-".to_string();
     }
+    format_wall_time(locale::wall_time(ts))
+}
+
+pub(crate) fn format_utc_timestamp(ts: i64) -> String {
+    if ts <= 0 {
+        return "-".to_string();
+    }
+    format_wall_time(ts)
+}
+
+fn format_wall_time(ts: i64) -> String {
     let days = ts.div_euclid(86_400);
     let secs_of_day = ts.rem_euclid(86_400);
     let hour = secs_of_day / 3600;
@@ -119,7 +131,7 @@ pub fn format_date(ts: i64) -> String {
     if ts <= 0 {
         return String::new();
     }
-    let formatted = format_timestamp(ts);
+    let formatted = format_utc_timestamp(ts);
     if let Some(date_part) = formatted.split_whitespace().next() {
         date_part.to_string()
     } else {
@@ -180,12 +192,23 @@ pub fn render_status_badge(status: i32, label: &str) -> String {
     format!(
         r#"<span class="status-swatch" style="background-color:{};"></span><span>{}</span>"#,
         color,
-        html_escape(label)
+        html_escape(locale::tr(label))
     )
 }
 
 pub fn render_status_legend() -> &'static str {
-    r#"<div class="status-legend-bar">
+    if crate::views::locale::language() == "vi" {
+        r#"<div class="status-legend-bar">
+        <div class="status-legend-item" style="background-color:#fcbdbd;">mới</div>
+        <div class="status-legend-item" style="background-color:#e3b7eb;">cần phản hồi</div>
+        <div class="status-legend-item" style="background-color:#ffcd85;">đã ghi nhận</div>
+        <div class="status-legend-item" style="background-color:#fff494;">đã xác nhận</div>
+        <div class="status-legend-item" style="background-color:#c2dfff;">đã giao</div>
+        <div class="status-legend-item" style="background-color:#d2f5b0;">đã giải quyết</div>
+        <div class="status-legend-item" style="background-color:#c9ccc4;">đã đóng</div>
+    </div>"#
+    } else {
+        r#"<div class="status-legend-bar">
         <div class="status-legend-item" style="background-color:#fcbdbd;">new</div>
         <div class="status-legend-item" style="background-color:#e3b7eb;">feedback</div>
         <div class="status-legend-item" style="background-color:#ffcd85;">acknowledged</div>
@@ -194,6 +217,7 @@ pub fn render_status_legend() -> &'static str {
         <div class="status-legend-item" style="background-color:#d2f5b0;">resolved</div>
         <div class="status-legend-item" style="background-color:#c9ccc4;">closed</div>
     </div>"#
+    }
 }
 
 pub fn render_error_page(
@@ -307,6 +331,8 @@ pub fn render_manage_tabs(ctx: &AuthContext, active_tab: &str) -> String {
 
     let mut html = String::from(r#"<nav aria-label="Manage sections"><ul class="nav-tabs">"#);
     for (_key, href, label, is_active) in tabs {
+        let (icon, text) = label.rsplit_once("</i> ").unwrap_or(("", label));
+        let label = format!("{icon}</i> {}", locale::tr(text));
         let li_cls = if is_active { r#" class="active""# } else { "" };
         let current = if is_active {
             r#" aria-current="page""#
@@ -325,26 +351,30 @@ pub fn render_manage_tabs(ctx: &AuthContext, active_tab: &str) -> String {
 /// Render the 503 Maintenance Mode HTML page.
 pub fn render_maintenance_page(message: &str) -> Response {
     let escaped_msg = html_escape(message);
+    let lang = crate::views::locale::language();
     let html = format!(
         r#"<!DOCTYPE html>
-<html lang="en">
+<html lang="{lang}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Maintenance - MantisBT</title>
+    <title>{i18n_maintenance_mantisbt}</title>
     <link rel="stylesheet" href="/assets/tailwind.css">
 </head>
 <body class="login-layout">
     <div class="login-container">
         <div class="login-box">
-            <div class="login-header">Scheduled Maintenance</div>
+            <div class="login-header">{i18n_scheduled_maintenance}</div>
             <p class="text-sm text-gray-700 mb-4">{}</p>
-            <div class="login-toolbar"><a href="/login">Administrator Login</a></div>
+            <div class="login-toolbar"><a href="/login">{i18n_administrator_login}</a></div>
         </div>
     </div>
 </body>
 </html>"#,
-        escaped_msg
+        escaped_msg,
+        i18n_maintenance_mantisbt = crate::views::locale::tr("Maintenance - MantisBT"),
+        i18n_scheduled_maintenance = crate::views::locale::tr("Scheduled Maintenance"),
+        i18n_administrator_login = crate::views::locale::tr("Administrator Login"),
     );
     (
         axum::http::StatusCode::SERVICE_UNAVAILABLE,

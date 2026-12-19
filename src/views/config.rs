@@ -70,7 +70,12 @@ fn render_flash(msg: Option<&str>, err: Option<&str>) -> String {
 
 fn scope_badge(project_id: i64, project_name: &str) -> String {
     if project_id == 0 {
-        r#"<span class="badge">All Projects (Global)</span>"#.to_string()
+        if crate::views::locale::language() == "vi" {
+            r#"<span class="badge">Tất cả dự án (toàn hệ thống)</span>"#
+        } else {
+            r#"<span class="badge">All Projects (Global)</span>"#
+        }
+        .to_string()
     } else {
         format!(
             r#"<span class="badge badge-info">Project: {}</span>"#,
@@ -146,13 +151,13 @@ pub fn render_permissions_report_page(
         <div class="section-title"><i class="fa fa-shield" aria-hidden="true"></i> Permissions Report {}</div>
         <div class="widget-box widget-color-blue2">
             <div class="widget-header">
-                <h4 class="widget-title"><i class="fa fa-table" aria-hidden="true"></i> Effective Capability Matrix</h4>
+                <h4 class="widget-title"><i class="fa fa-table" aria-hidden="true"></i> {i18n_effective_capability_matrix}</h4>
             </div>
             <div class="widget-body">
                 <div class="table-responsive">
                     <table class="data-table">
                         <thead>
-                            <tr><th>Capability</th>{}</tr>
+                            <tr><th>{i18n_capability}</th>{}</tr>
                         </thead>
                         <tbody>{}</tbody>
                     </table>
@@ -163,7 +168,9 @@ pub fn render_permissions_report_page(
         flash,
         scope_badge(project_id, project_name),
         header_cols,
-        rows
+        rows,
+        i18n_effective_capability_matrix = crate::views::locale::tr("Effective Capability Matrix"),
+        i18n_capability = crate::views::locale::tr("Capability"),
     );
 
     layout::render_layout("Configuration - Permissions Report", ctx, None, &content)
@@ -220,7 +227,7 @@ pub fn render_work_threshold_page(
         <div class="section-title"><i class="fa fa-sliders" aria-hidden="true"></i> Workflow Thresholds {}</div>
         <div class="widget-box widget-color-blue2">
             <div class="widget-header">
-                <h4 class="widget-title"><i class="fa fa-key" aria-hidden="true"></i> Minimum Access Level Per Action</h4>
+                <h4 class="widget-title"><i class="fa fa-key" aria-hidden="true"></i> {i18n_minimum_access_level_per_action}</h4>
             </div>
             <div class="widget-body">
                 <form method="POST" action="/manage_config_work_threshold_set">
@@ -228,17 +235,17 @@ pub fn render_work_threshold_page(
                     <div class="table-responsive">
                         <table class="form-table">
                             <thead>
-                                <tr><th>Capability</th><th>Minimum Access Level</th></tr>
+                                <tr><th>{i18n_capability}</th><th>{i18n_minimum_access_level}</th></tr>
                             </thead>
                             <tbody>{}</tbody>
                         </table>
                     </div>
                     <div class="widget-toolbox flex gap-2 items-center mt-4">
                         <button type="submit" name="action" value="save" class="btn btn-primary btn-white btn-round btn-sm">
-                            <i class="fa fa-save" aria-hidden="true"></i> Update Configuration
+                            <i class="fa fa-save" aria-hidden="true"></i> {i18n_update_configuration}
                         </button>
                         <button type="submit" name="action" value="reset" class="btn btn-danger btn-white btn-round btn-sm">
-                            <i class="fa fa-undo" aria-hidden="true"></i> Reset to Parent/Default
+                            <i class="fa fa-undo" aria-hidden="true"></i> {i18n_reset_to_parent_default}
                         </button>
                     </div>
                 </form>
@@ -248,7 +255,13 @@ pub fn render_work_threshold_page(
         flash,
         scope_badge(project_id, project_name),
         project_id,
-        rows
+        rows,
+        i18n_minimum_access_level_per_action =
+            crate::views::locale::tr("Minimum Access Level Per Action"),
+        i18n_capability = crate::views::locale::tr("Capability"),
+        i18n_minimum_access_level = crate::views::locale::tr("Minimum Access Level"),
+        i18n_update_configuration = crate::views::locale::tr("Update Configuration"),
+        i18n_reset_to_parent_default = crate::views::locale::tr("Reset to Parent/Default"),
     );
 
     layout::render_layout("Configuration - Workflow Thresholds", ctx, None, &content)
@@ -357,13 +370,13 @@ pub fn render_workflow_transitions_page(
             <input type="hidden" name="project_id" value="{}">
             <div class="widget-box widget-color-blue2">
                 <div class="widget-header">
-                    <h4 class="widget-title"><i class="fa fa-th" aria-hidden="true"></i> Allowed Status Transitions</h4>
+                    <h4 class="widget-title"><i class="fa fa-th" aria-hidden="true"></i> {i18n_allowed_status_transitions}</h4>
                 </div>
                 <div class="widget-body">
                     <div class="table-responsive">
                         <table class="data-table">
                             <thead>
-                                <tr><th>Current Status</th>{}</tr>
+                                <tr><th>{i18n_current_status}</th>{}</tr>
                             </thead>
                             <tbody>{}</tbody>
                         </table>
@@ -373,21 +386,21 @@ pub fn render_workflow_transitions_page(
 
             <div class="widget-box widget-color-blue2 mt-4">
                 <div class="widget-header">
-                    <h4 class="widget-title"><i class="fa fa-lock" aria-hidden="true"></i> Minimum Access Level &amp; Dependency Rules</h4>
+                    <h4 class="widget-title"><i class="fa fa-lock" aria-hidden="true"></i> {i18n_minimum_access_level_amp_dependency}</h4>
                 </div>
                 <div class="widget-body">
                     <div class="table-responsive">
                         <table class="form-table">
                             <thead>
-                                <tr><th>Target Status</th><th>Minimum Access Level</th></tr>
+                                <tr><th>{i18n_target_status}</th><th>{i18n_minimum_access_level}</th></tr>
                             </thead>
                             <tbody>
                                 {}
                                 <tr>
-                                    <td class="label-col"><label for="allow_close_with_open_children">Allow Resolve/Close with Open Blocking Issues</label></td>
+                                    <td class="label-col"><label for="allow_close_with_open_children">{i18n_allow_resolve_close_with_open_block}</label></td>
                                     <td class="input-col">
                                         <input type="checkbox" id="allow_close_with_open_children" name="allow_close_with_open_children" value="1"{}>
-                                        <span class="text-xs text-gray-600">When unchecked, resolving or closing is blocked while unresolved blocking/child issues exist.</span>
+                                        <span class="text-xs text-gray-600">{i18n_when_unchecked_resolving_or_closing}</span>
                                     </td>
                                 </tr>
                             </tbody>
@@ -395,10 +408,10 @@ pub fn render_workflow_transitions_page(
                     </div>
                     <div class="widget-toolbox flex gap-2 items-center mt-4">
                         <button type="submit" name="action" value="save" class="btn btn-primary btn-white btn-round btn-sm">
-                            <i class="fa fa-save" aria-hidden="true"></i> Update Workflow
+                            <i class="fa fa-save" aria-hidden="true"></i> {i18n_update_workflow}
                         </button>
                         <button type="submit" name="action" value="reset" class="btn btn-danger btn-white btn-round btn-sm">
-                            <i class="fa fa-undo" aria-hidden="true"></i> Reset to Parent/Default
+                            <i class="fa fa-undo" aria-hidden="true"></i> {i18n_reset_to_parent_default}
                         </button>
                     </div>
                 </div>
@@ -412,7 +425,17 @@ pub fn render_workflow_transitions_page(
         matrix_rows,
         min_access_rows,
         allow_checked
-    );
+    ,
+        i18n_allowed_status_transitions = crate::views::locale::tr("Allowed Status Transitions"),
+        i18n_current_status = crate::views::locale::tr("Current Status"),
+        i18n_minimum_access_level_amp_dependency = crate::views::locale::tr("Minimum Access Level &amp; Dependency Rules"),
+        i18n_target_status = crate::views::locale::tr("Target Status"),
+        i18n_minimum_access_level = crate::views::locale::tr("Minimum Access Level"),
+        i18n_allow_resolve_close_with_open_block = crate::views::locale::tr("Allow Resolve/Close with Open Blocking Issues"),
+        i18n_when_unchecked_resolving_or_closing = crate::views::locale::tr("When unchecked, resolving or closing is blocked while unresolved blocking/child issues exist."),
+        i18n_update_workflow = crate::views::locale::tr("Update Workflow"),
+        i18n_reset_to_parent_default = crate::views::locale::tr("Reset to Parent/Default"),
+);
 
     layout::render_layout("Configuration - Workflow Transitions", ctx, None, &content)
 }
@@ -496,7 +519,7 @@ pub fn render_email_notifications_page(
         <div class="section-title"><i class="fa fa-envelope" aria-hidden="true"></i> Email Notifications {}</div>
         <div class="widget-box widget-color-blue2">
             <div class="widget-header">
-                <h4 class="widget-title"><i class="fa fa-bell" aria-hidden="true"></i> Notification Matrix by Event &amp; Role</h4>
+                <h4 class="widget-title"><i class="fa fa-bell" aria-hidden="true"></i> {i18n_notification_matrix_by_event_amp_ro}</h4>
             </div>
             <div class="widget-body">
                 <form method="POST" action="/manage_config_email_set">
@@ -505,13 +528,13 @@ pub fn render_email_notifications_page(
                         <table class="data-table">
                             <thead>
                                 <tr>
-                                    <th>Event</th>
-                                    <th class="text-center">Reporter</th>
-                                    <th class="text-center">Handler</th>
-                                    <th class="text-center">Monitor</th>
-                                    <th class="text-center">Bugnote Authors</th>
-                                    <th>Min Access</th>
-                                    <th>Max Access</th>
+                                    <th>{i18n_event}</th>
+                                    <th class="text-center">{i18n_reporter}</th>
+                                    <th class="text-center">{i18n_handler}</th>
+                                    <th class="text-center">{i18n_monitor}</th>
+                                    <th class="text-center">{i18n_bugnote_authors}</th>
+                                    <th>{i18n_min_access}</th>
+                                    <th>{i18n_max_access}</th>
                                 </tr>
                             </thead>
                             <tbody>{}</tbody>
@@ -519,10 +542,10 @@ pub fn render_email_notifications_page(
                     </div>
                     <div class="widget-toolbox flex gap-2 items-center mt-4">
                         <button type="submit" name="action" value="save" class="btn btn-primary btn-white btn-round btn-sm">
-                            <i class="fa fa-save" aria-hidden="true"></i> Update Email Matrix
+                            <i class="fa fa-save" aria-hidden="true"></i> {i18n_update_email_matrix}
                         </button>
                         <button type="submit" name="action" value="reset" class="btn btn-danger btn-white btn-round btn-sm">
-                            <i class="fa fa-undo" aria-hidden="true"></i> Reset to Parent/Default
+                            <i class="fa fa-undo" aria-hidden="true"></i> {i18n_reset_to_parent_default}
                         </button>
                     </div>
                 </form>
@@ -532,7 +555,18 @@ pub fn render_email_notifications_page(
         flash,
         scope_badge(project_id, project_name),
         project_id,
-        rows
+        rows,
+        i18n_notification_matrix_by_event_amp_ro =
+            crate::views::locale::tr("Notification Matrix by Event &amp; Role"),
+        i18n_event = crate::views::locale::tr("Event"),
+        i18n_reporter = crate::views::locale::tr("Reporter"),
+        i18n_handler = crate::views::locale::tr("Handler"),
+        i18n_monitor = crate::views::locale::tr("Monitor"),
+        i18n_bugnote_authors = crate::views::locale::tr("Bugnote Authors"),
+        i18n_min_access = crate::views::locale::tr("Min Access"),
+        i18n_max_access = crate::views::locale::tr("Max Access"),
+        i18n_update_email_matrix = crate::views::locale::tr("Update Email Matrix"),
+        i18n_reset_to_parent_default = crate::views::locale::tr("Reset to Parent/Default"),
     );
 
     layout::render_layout("Configuration - Email Notifications", ctx, None, &content)
@@ -578,7 +612,7 @@ pub fn render_config_report_page(
     };
 
     let mut project_filter_opts = format!(
-        r#"<option value=""{}>All</option><option value="0"{}>All Projects (0)</option>"#,
+        r#"<option value=""{}>{i18n_all}</option><option value="0"{}>{i18n_all_projects_0}</option>"#,
         if filter_project_id.is_none() {
             " selected"
         } else {
@@ -588,9 +622,15 @@ pub fn render_config_report_page(
             " selected"
         } else {
             ""
-        }
+        },
+        i18n_all = crate::views::locale::tr("All"),
+        i18n_all_projects_0 = crate::views::locale::tr("All Projects (0)"),
     );
-    let mut project_set_opts = String::from(r#"<option value="0">All Projects (0)</option>"#);
+    let mut project_set_opts = String::from(if crate::views::locale::language() == "vi" {
+        r#"<option value="0">Tất cả dự án (0)</option>"#
+    } else {
+        r#"<option value="0">All Projects (0)</option>"#
+    });
     for p in projects {
         let sel = if filter_project_id == Some(p.id) {
             " selected"
@@ -611,7 +651,7 @@ pub fn render_config_report_page(
     }
 
     let mut user_filter_opts = format!(
-        r#"<option value=""{}>All</option><option value="0"{}>All Users (0)</option>"#,
+        r#"<option value=""{}>{i18n_all}</option><option value="0"{}>{i18n_all_users_0}</option>"#,
         if filter_user_id.is_none() {
             " selected"
         } else {
@@ -621,9 +661,15 @@ pub fn render_config_report_page(
             " selected"
         } else {
             ""
-        }
+        },
+        i18n_all = crate::views::locale::tr("All"),
+        i18n_all_users_0 = crate::views::locale::tr("All Users (0)"),
     );
-    let mut user_set_opts = String::from(r#"<option value="0">All Users (0)</option>"#);
+    let mut user_set_opts = String::from(if crate::views::locale::language() == "vi" {
+        r#"<option value="0">Tất cả người dùng (0)</option>"#
+    } else {
+        r#"<option value="0">All Users (0)</option>"#
+    });
     for u in users {
         let sel = if filter_user_id == Some(u.id) {
             " selected"
@@ -646,7 +692,7 @@ pub fn render_config_report_page(
     let mut rows = String::new();
     if configs.is_empty() {
         rows.push_str(
-            r#"<tr><td colspan="7" class="text-center text-gray-500">No configuration entries match the filter.</td></tr>"#,
+            if crate::views::locale::language()=="vi" {r#"<tr><td colspan="7" class="text-center text-gray-500">Không có cấu hình nào khớp bộ lọc.</td></tr>"#} else {r#"<tr><td colspan="7" class="text-center text-gray-500">No configuration entries match the filter.</td></tr>"#},
         );
     } else {
         for (idx, c) in configs.iter().enumerate() {
@@ -679,7 +725,7 @@ pub fn render_config_report_page(
                             <input type="hidden" name="config_id" value="{}">
                             <input type="hidden" name="project_id" value="{}">
                             <input type="hidden" name="user_id" value="{}">
-                            <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> Delete</button>
+                            <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> {i18n_delete}</button>
                         </form>
                     </td>
                 </tr>"#,
@@ -693,33 +739,35 @@ pub fn render_config_report_page(
                 html_escape(&c.config_id),
                 c.project_id,
                 c.user_id
-            ));
+            ,
+        i18n_delete = crate::views::locale::tr("Delete"),
+));
         }
     }
 
     let content = format!(
         r#"{}{}
-        <div class="section-title"><i class="fa fa-cogs" aria-hidden="true"></i> Configuration Report</div>
+        <div class="section-title"><i class="fa fa-cogs" aria-hidden="true"></i> {i18n_configuration_report}</div>
         <div class="widget-box widget-color-blue2">
             <div class="widget-header">
-                <h4 class="widget-title"><i class="fa fa-filter" aria-hidden="true"></i> Filter Configuration Entries</h4>
+                <h4 class="widget-title"><i class="fa fa-filter" aria-hidden="true"></i> {i18n_filter_configuration_entries}</h4>
             </div>
             <div class="widget-body">
                 <form method="GET" action="/adm_config_report" class="flex flex-wrap gap-3 items-end">
                     <div>
-                        <label for="filter_config_id" class="block text-xs font-bold mb-1">Config Option</label>
+                        <label for="filter_config_id" class="block text-xs font-bold mb-1">{i18n_config_option}</label>
                         <input type="text" id="filter_config_id" name="config_id" value="{}" placeholder="e.g. workflow_thresholds">
                     </div>
                     <div>
-                        <label for="filter_project_id" class="block text-xs font-bold mb-1">Project</label>
+                        <label for="filter_project_id" class="block text-xs font-bold mb-1">{i18n_project}</label>
                         <select id="filter_project_id" name="project_id" class="!w-auto">{}</select>
                     </div>
                     <div>
-                        <label for="filter_user_id" class="block text-xs font-bold mb-1">User</label>
+                        <label for="filter_user_id" class="block text-xs font-bold mb-1">{i18n_user}</label>
                         <select id="filter_user_id" name="user_id" class="!w-auto">{}</select>
                     </div>
                     <div>
-                        <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-search" aria-hidden="true"></i> Apply Filter</button>
+                        <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-search" aria-hidden="true"></i> {i18n_apply_filter}</button>
                     </div>
                 </form>
             </div>
@@ -727,20 +775,20 @@ pub fn render_config_report_page(
 
         <div class="widget-box widget-color-blue2 mt-4">
             <div class="widget-header">
-                <h4 class="widget-title"><i class="fa fa-list" aria-hidden="true"></i> Database Configuration Overrides</h4>
+                <h4 class="widget-title"><i class="fa fa-list" aria-hidden="true"></i> {i18n_database_configuration_overrides}</h4>
             </div>
             <div class="widget-body">
                 <div class="table-responsive">
                     <table class="data-table">
                         <thead>
                             <tr>
-                                <th>Config Option</th>
-                                <th>Project</th>
-                                <th>User</th>
-                                <th>Access Reqd</th>
-                                <th>Type</th>
-                                <th>Value</th>
-                                <th>Actions</th>
+                                <th>{i18n_config_option}</th>
+                                <th>{i18n_project}</th>
+                                <th>{i18n_user}</th>
+                                <th>{i18n_access_reqd}</th>
+                                <th>{i18n_type}</th>
+                                <th>{i18n_value}</th>
+                                <th>{i18n_actions}</th>
                             </tr>
                         </thead>
                         <tbody>{}</tbody>
@@ -751,42 +799,42 @@ pub fn render_config_report_page(
 
         <div class="widget-box widget-color-blue2 mt-4">
             <div class="widget-header">
-                <h4 class="widget-title"><i class="fa fa-plus-circle" aria-hidden="true"></i> Set Configuration Option</h4>
+                <h4 class="widget-title"><i class="fa fa-plus-circle" aria-hidden="true"></i> {i18n_set_configuration_option}</h4>
             </div>
             <div class="widget-body">
                 <form method="POST" action="/adm_config_set">
                     <div class="table-responsive">
                         <table class="form-table">
                             <tr>
-                                <td class="label-col"><label for="set_config_id">Config Option</label></td>
+                                <td class="label-col"><label for="set_config_id">{i18n_config_option}</label></td>
                                 <td class="input-col"><input type="text" id="set_config_id" name="config_id" required placeholder="e.g. require_email_verification"></td>
                             </tr>
                             <tr>
-                                <td class="label-col"><label for="set_project_id">Project</label></td>
+                                <td class="label-col"><label for="set_project_id">{i18n_project}</label></td>
                                 <td class="input-col"><select id="set_project_id" name="project_id" class="!w-auto">{}</select></td>
                             </tr>
                             <tr>
-                                <td class="label-col"><label for="set_user_id">User</label></td>
+                                <td class="label-col"><label for="set_user_id">{i18n_user}</label></td>
                                 <td class="input-col"><select id="set_user_id" name="user_id" class="!w-auto">{}</select></td>
                             </tr>
                             <tr>
-                                <td class="label-col"><label for="set_config_type">Type</label></td>
+                                <td class="label-col"><label for="set_config_type">{i18n_type}</label></td>
                                 <td class="input-col">
                                     <select id="set_config_type" name="config_type" class="!w-auto">
-                                        <option value="2">String (2)</option>
-                                        <option value="1">Integer (1)</option>
-                                        <option value="3">Complex / JSON (3)</option>
+                                        <option value="2">{i18n_string_2}</option>
+                                        <option value="1">{i18n_integer_1}</option>
+                                        <option value="3">{i18n_complex_json_3}</option>
                                     </select>
                                 </td>
                             </tr>
                             <tr>
-                                <td class="label-col"><label for="set_value">Value</label></td>
+                                <td class="label-col"><label for="set_value">{i18n_value}</label></td>
                                 <td class="input-col"><textarea id="set_value" name="value" rows="3" required></textarea></td>
                             </tr>
                         </table>
                     </div>
                     <div class="widget-toolbox mt-4">
-                        <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-save" aria-hidden="true"></i> Set Configuration Option</button>
+                        <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-save" aria-hidden="true"></i> {i18n_set_configuration_option}</button>
                     </div>
                 </form>
             </div>
@@ -798,7 +846,24 @@ pub fn render_config_report_page(
         user_filter_opts,
         rows,
         project_set_opts,
-        user_set_opts
+        user_set_opts,
+        i18n_configuration_report = crate::views::locale::tr("Configuration Report"),
+        i18n_filter_configuration_entries =
+            crate::views::locale::tr("Filter Configuration Entries"),
+        i18n_config_option = crate::views::locale::tr("Config Option"),
+        i18n_project = crate::views::locale::tr("Project"),
+        i18n_user = crate::views::locale::tr("User"),
+        i18n_apply_filter = crate::views::locale::tr("Apply Filter"),
+        i18n_database_configuration_overrides =
+            crate::views::locale::tr("Database Configuration Overrides"),
+        i18n_access_reqd = crate::views::locale::tr("Access Reqd"),
+        i18n_type = crate::views::locale::tr("Type"),
+        i18n_value = crate::views::locale::tr("Value"),
+        i18n_actions = crate::views::locale::tr("Actions"),
+        i18n_set_configuration_option = crate::views::locale::tr("Set Configuration Option"),
+        i18n_string_2 = crate::views::locale::tr("String (2)"),
+        i18n_integer_1 = crate::views::locale::tr("Integer (1)"),
+        i18n_complex_json_3 = crate::views::locale::tr("Complex / JSON (3)"),
     );
 
     layout::render_layout("Configuration - Configuration Report", ctx, None, &content)

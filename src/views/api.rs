@@ -15,13 +15,17 @@ pub fn render_api_tokens_page(
     let token_banner = match raw_token {
         Some(raw) if !raw.is_empty() => format!(
             r#"<div class="flash-message">
-                <strong>New API Token Created!</strong> Copy it now — it will not be shown again:
+                <strong>{i18n_new_api_token_created}</strong> {i18n_copy_it_now_it_will_not_be_shown_ag}
                 <div class="flex flex-wrap items-center gap-2 mt-2">
                     <code id="new-api-token" class="inline-block px-2.5 py-1.5 bg-white border border-[#b2dba1] font-bold text-[13px] select-all">{}</code>
-                    <button type="button" class="btn btn-white btn-round btn-sm" data-copy-target="new-api-token"><i class="fa fa-copy" aria-hidden="true"></i> Copy Token</button>
+                    <button type="button" class="btn btn-white btn-round btn-sm" data-copy-target="new-api-token"><i class="fa fa-copy" aria-hidden="true"></i> {i18n_copy_token}</button>
                 </div>
             </div>"#,
-            html_escape(raw)
+            html_escape(raw),
+            i18n_new_api_token_created = crate::views::locale::tr("New API Token Created!"),
+            i18n_copy_it_now_it_will_not_be_shown_ag =
+                crate::views::locale::tr("Copy it now — it will not be shown again:"),
+            i18n_copy_token = crate::views::locale::tr("Copy Token"),
         ),
         _ => String::new(),
     };
@@ -39,9 +43,17 @@ pub fn render_api_tokens_page(
             "Never used".to_string()
         };
         let scope_badge = if t.scope == "rss" {
-            r#"<span class="badge badge-info">RSS (read-only)</span>"#
+            if crate::views::locale::language() == "vi" {
+                r#"<span class="badge badge-info">RSS (chỉ đọc)</span>"#
+            } else {
+                r#"<span class="badge badge-info">RSS (read-only)</span>"#
+            }
         } else {
-            r#"<span class="badge badge-warning">API (full)</span>"#
+            if crate::views::locale::language() == "vi" {
+                r#"<span class="badge badge-warning">API (toàn quyền)</span>"#
+            } else {
+                r#"<span class="badge badge-warning">API (full)</span>"#
+            }
         };
         rows_html.push_str(&format!(
             r#"<tr class="{}">
@@ -52,7 +64,7 @@ pub fn render_api_tokens_page(
                 <td>{}</td>
                 <td>
                     <form method="POST" action="/api_token_revoke/{}" class="inline-block m-0" data-confirm="Revoke this API token?">
-                        <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> Revoke</button>
+                        <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> {i18n_revoke}</button>
                     </form>
                 </td>
             </tr>"#,
@@ -63,10 +75,12 @@ pub fn render_api_tokens_page(
             format_timestamp(t.date_created),
             used_str,
             t.id
-        ));
+        ,
+        i18n_revoke = crate::views::locale::tr("Revoke"),
+));
     }
     if rows_html.is_empty() {
-        rows_html.push_str(r#"<tr><td colspan="6" class="text-center py-3 text-gray-500">No API tokens created yet.</td></tr>"#);
+        rows_html.push_str(if crate::views::locale::language()=="vi" {r#"<tr><td colspan="6" class="text-center py-3 text-gray-500">Chưa tạo token API.</td></tr>"#} else {r#"<tr><td colspan="6" class="text-center py-3 text-gray-500">No API tokens created yet.</td></tr>"#});
     }
 
     let admin_table = if ctx.user.access_level >= 90 && !all_tokens.is_empty() {
@@ -84,9 +98,17 @@ pub fn render_api_tokens_page(
                 format!("{} ({})", html_escape(realname), html_escape(username))
             };
             let scope_badge = if t.scope == "rss" {
-                r#"<span class="badge badge-info">RSS (read-only)</span>"#
+                if crate::views::locale::language() == "vi" {
+                    r#"<span class="badge badge-info">RSS (chỉ đọc)</span>"#
+                } else {
+                    r#"<span class="badge badge-info">RSS (read-only)</span>"#
+                }
             } else {
-                r#"<span class="badge badge-warning">API (full)</span>"#
+                if crate::views::locale::language() == "vi" {
+                    r#"<span class="badge badge-warning">API (toàn quyền)</span>"#
+                } else {
+                    r#"<span class="badge badge-warning">API (full)</span>"#
+                }
             };
             admin_rows.push_str(&format!(
                 r#"<tr class="{}">
@@ -98,7 +120,7 @@ pub fn render_api_tokens_page(
                     <td>{}</td>
                     <td>
                         <form method="POST" action="/api_token_revoke/{}" class="inline-block m-0" data-confirm="Revoke this user API token?">
-                            <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> Revoke</button>
+                            <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> {i18n_revoke}</button>
                         </form>
                     </td>
                 </tr>"#,
@@ -110,10 +132,12 @@ pub fn render_api_tokens_page(
                 format_timestamp(t.date_created),
                 used_str,
                 t.id
-            ));
+            ,
+        i18n_revoke = crate::views::locale::tr("Revoke"),
+));
         }
         if admin_rows.is_empty() {
-            admin_rows.push_str(r#"<tr><td colspan="7" class="text-center py-3 text-gray-500">No tokens found in the system.</td></tr>"#);
+            admin_rows.push_str(if crate::views::locale::language()=="vi" {r#"<tr><td colspan="7" class="text-center py-3 text-gray-500">Không có token trong hệ thống.</td></tr>"#} else {r#"<tr><td colspan="7" class="text-center py-3 text-gray-500">No tokens found in the system.</td></tr>"#});
         }
         format!(
             r#"<div class="widget-box widget-color-blue2 mt-5">
@@ -126,12 +150,12 @@ pub fn render_api_tokens_page(
                             <thead>
                                 <tr>
                                     <th>ID</th>
-                                    <th>Owner User</th>
-                                    <th>Token Name</th>
-                                    <th>Scope</th>
-                                    <th>Created</th>
-                                    <th>Last Used</th>
-                                    <th>Actions</th>
+                                    <th>{i18n_owner_user}</th>
+                                    <th>{i18n_token_name}</th>
+                                    <th>{i18n_scope}</th>
+                                    <th>{i18n_created}</th>
+                                    <th>{i18n_last_used}</th>
+                                    <th>{i18n_actions}</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -142,7 +166,13 @@ pub fn render_api_tokens_page(
                 </div>
             </div>"#,
             all_tokens.len(),
-            admin_rows
+            admin_rows,
+            i18n_owner_user = crate::views::locale::tr("Owner User"),
+            i18n_token_name = crate::views::locale::tr("Token Name"),
+            i18n_scope = crate::views::locale::tr("Scope"),
+            i18n_created = crate::views::locale::tr("Created"),
+            i18n_last_used = crate::views::locale::tr("Last Used"),
+            i18n_actions = crate::views::locale::tr("Actions"),
         )
     } else {
         String::new()
@@ -153,16 +183,16 @@ pub fn render_api_tokens_page(
         {}
         <div class="widget-box widget-color-blue2">
             <div class="widget-header">
-                <h4 class="widget-title"><i class="fa fa-plus-circle" aria-hidden="true"></i> Create API Token</h4>
+                <h4 class="widget-title"><i class="fa fa-plus-circle" aria-hidden="true"></i> {i18n_create_api_token}</h4>
             </div>
             <div class="widget-body">
                 <form method="POST" action="/api_token_create" class="flex flex-wrap items-center gap-2">
                     <input type="text" name="name" placeholder="Token Name (e.g. CI/CD, CLI)" required class="!max-w-[300px]">
                     <select name="scope" class="!w-auto" aria-label="Token Scope">
-                        <option value="api" selected>API (Full Access)</option>
-                        <option value="rss">RSS (Read-Only Feed Token)</option>
+                        <option value="api" selected>{i18n_api_full_access}</option>
+                        <option value="rss">{i18n_rss_read_only_feed_token}</option>
                     </select>
-                    <button type="submit" class="btn btn-primary btn-sm"><i class="fa fa-key" aria-hidden="true"></i> Create API Token</button>
+                    <button type="submit" class="btn btn-primary btn-sm"><i class="fa fa-key" aria-hidden="true"></i> {i18n_create_api_token}</button>
                 </form>
             </div>
         </div>
@@ -176,11 +206,11 @@ pub fn render_api_tokens_page(
                         <thead>
                             <tr>
                                 <th>ID</th>
-                                <th>Token Name</th>
-                                <th>Scope</th>
-                                <th>Created</th>
-                                <th>Last Used</th>
-                                <th>Actions</th>
+                                <th>{i18n_token_name}</th>
+                                <th>{i18n_scope}</th>
+                                <th>{i18n_created}</th>
+                                <th>{i18n_last_used}</th>
+                                <th>{i18n_actions}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -192,13 +222,13 @@ pub fn render_api_tokens_page(
         </div>
         <div class="widget-box widget-color-blue2">
             <div class="widget-header">
-                <h4 class="widget-title"><i class="fa fa-rss" aria-hidden="true"></i> Authenticated RSS Feeds</h4>
+                <h4 class="widget-title"><i class="fa fa-rss" aria-hidden="true"></i> {i18n_authenticated_rss_feeds}</h4>
             </div>
             <div class="widget-body text-xs space-y-1.5">
-                <p>Use an <strong>RSS (Read-Only)</strong> feed token via <code>?token=&lt;RSS_TOKEN&gt;</code> or <code>?username=&lt;USER&gt;&amp;key=&lt;RSS_TOKEN&gt;</code>, or send any active token in <code>Authorization: Bearer &lt;TOKEN&gt;</code>. Full-access API tokens are rejected in RSS query parameters unless <code>MANTIS_ALLOW_QUERY_TOKEN=1</code> is set.</p>
+                <p>{i18n_use_an} <strong>{i18n_rss_read_only}</strong> {i18n_feed_token_via} <code>?token=&lt;RSS_TOKEN&gt;</code> {i18n_or} <code>?username=&lt;USER&gt;&amp;key=&lt;RSS_TOKEN&gt;</code>, or send any active token in <code>Authorization: Bearer &lt;TOKEN&gt;</code>. Full-access API tokens are rejected in RSS query parameters unless <code>MANTIS_ALLOW_QUERY_TOKEN=1</code> {i18n_is_set}</p>
                 <div class="flex flex-wrap gap-2">
-                    <a href="/issues_rss" class="btn btn-white btn-round btn-sm"><i class="fa fa-rss text-orange-600" aria-hidden="true"></i> Issues RSS</a>
-                    <a href="/news_rss" class="btn btn-white btn-round btn-sm"><i class="fa fa-rss text-orange-600" aria-hidden="true"></i> News RSS</a>
+                    <a href="/issues_rss" class="btn btn-white btn-round btn-sm"><i class="fa fa-rss text-orange-600" aria-hidden="true"></i> {i18n_issues_rss}</a>
+                    <a href="/news_rss" class="btn btn-white btn-round btn-sm"><i class="fa fa-rss text-orange-600" aria-hidden="true"></i> {i18n_news_rss}</a>
                 </div>
             </div>
         </div>
@@ -207,7 +237,23 @@ pub fn render_api_tokens_page(
         token_banner,
         tokens.len(),
         rows_html,
-        admin_table
+        admin_table,
+        i18n_create_api_token = crate::views::locale::tr("Create API Token"),
+        i18n_api_full_access = crate::views::locale::tr("API (Full Access)"),
+        i18n_rss_read_only_feed_token = crate::views::locale::tr("RSS (Read-Only Feed Token)"),
+        i18n_token_name = crate::views::locale::tr("Token Name"),
+        i18n_scope = crate::views::locale::tr("Scope"),
+        i18n_created = crate::views::locale::tr("Created"),
+        i18n_last_used = crate::views::locale::tr("Last Used"),
+        i18n_actions = crate::views::locale::tr("Actions"),
+        i18n_authenticated_rss_feeds = crate::views::locale::tr("Authenticated RSS Feeds"),
+        i18n_use_an = crate::views::locale::tr("Use an"),
+        i18n_rss_read_only = crate::views::locale::tr("RSS (Read-Only)"),
+        i18n_feed_token_via = crate::views::locale::tr("feed token via"),
+        i18n_or = crate::views::locale::tr("or"),
+        i18n_is_set = crate::views::locale::tr("is set."),
+        i18n_issues_rss = crate::views::locale::tr("Issues RSS"),
+        i18n_news_rss = crate::views::locale::tr("News RSS"),
     );
 
     render_layout("API Tokens", ctx, msg, &content)
@@ -227,9 +273,17 @@ pub fn render_manage_plugin_page(
     let mut rows_html = String::new();
     for p in plugins {
         let status_badge = if p.enabled != 0 {
-            r#"<span class="badge badge-success">Enabled</span>"#
+            if crate::views::locale::language() == "vi" {
+                r#"<span class="badge badge-success">Đã bật</span>"#
+            } else {
+                r#"<span class="badge badge-success">Enabled</span>"#
+            }
         } else {
-            r#"<span class="badge badge-warning">Disabled</span>"#
+            if crate::views::locale::language() == "vi" {
+                r#"<span class="badge badge-warning">Đã tắt</span>"#
+            } else {
+                r#"<span class="badge badge-warning">Disabled</span>"#
+            }
         };
         let prot_str = if p.protected != 0 { "Yes" } else { "No" };
         let is_toggleable = p.protected == 0
@@ -283,11 +337,11 @@ pub fn render_manage_plugin_page(
                     <table class="data-table">
                         <thead>
                             <tr>
-                                <th>Plugin Basename</th>
-                                <th>Status</th>
-                                <th>Protected</th>
-                                <th>Priority</th>
-                                <th>Actions</th>
+                                <th>{i18n_plugin_basename}</th>
+                                <th>{i18n_status}</th>
+                                <th>{i18n_protected}</th>
+                                <th>{i18n_priority}</th>
+                                <th>{i18n_actions}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -300,7 +354,12 @@ pub fn render_manage_plugin_page(
         err_banner,
         plugins.len(),
         html_escape(audit_count),
-        rows_html
+        rows_html,
+        i18n_plugin_basename = crate::views::locale::tr("Plugin Basename"),
+        i18n_status = crate::views::locale::tr("Status"),
+        i18n_protected = crate::views::locale::tr("Protected"),
+        i18n_priority = crate::views::locale::tr("Priority"),
+        i18n_actions = crate::views::locale::tr("Actions"),
     );
 
     render_layout("Manage Plugins", ctx, msg, &content)

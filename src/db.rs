@@ -721,6 +721,15 @@ impl Db {
                 )?;
             }
         }
+        // Seed default core_formatting_enabled = 1 so it is discoverable in /adm_config_report
+        conn.execute(
+            "INSERT OR IGNORE INTO mantis_config_table (config_id, project_id, user_id, access_reqd, type, value)
+             VALUES (?1, 0, 0, 90, ?2, '1')",
+            params![
+                crate::models::CONFIG_CORE_FORMATTING_ENABLED,
+                crate::models::CONFIG_TYPE_INT
+            ],
+        )?;
         conn.execute_batch(
             "DROP TABLE IF EXISTS mantis_plugin_table;
              DELETE FROM mantis_config_table WHERE config_id = 'plugin_event_audit_count';",

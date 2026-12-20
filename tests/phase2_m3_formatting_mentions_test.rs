@@ -156,6 +156,29 @@ async fn test_phase2_m3_core_formatting_mentions_end_to_end() {
     // ─────────────────────────────────────────────────────────────────────────
     assert!(db.is_core_formatting_enabled());
 
+    // On a fresh installation (before any /adm_config_set), core_formatting_enabled is already listed
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/adm_config_report")
+                .header("cookie", &admin_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(res.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let fresh_config_html = String::from_utf8_lossy(&body);
+    assert!(
+        fresh_config_html.contains("core_formatting_enabled"),
+        "Fresh installation must expose core_formatting_enabled in /adm_config_report"
+    );
+
     // Visit /view_bug_page/{bug1_id} with core formatting enabled
     let res = app
         .clone()

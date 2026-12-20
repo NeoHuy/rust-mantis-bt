@@ -3945,7 +3945,13 @@ fn test_get_bugnotes_by_ids() {
 fn test_core_formatting_config_toggle() {
     let db = Db::open_in_memory().unwrap();
 
-    // Defaults to enabled when no config entry exists
+    // Seeded as enabled ('1') on fresh databases so it is visible in /adm_config_report
+    assert_eq!(
+        db.get_config(crate::models::CONFIG_CORE_FORMATTING_ENABLED, 0, 0)
+            .unwrap()
+            .as_deref(),
+        Some("1")
+    );
     assert!(db.is_core_formatting_enabled());
 
     db.set_core_formatting_enabled(false).unwrap();
@@ -4024,6 +4030,12 @@ fn test_migrate_cleans_up_legacy_plugin_artifacts_and_preserves_formatting_pref(
         assert_eq!(
             db.get_config("plugin_event_audit_count", 0, 0).unwrap(),
             None
+        );
+        assert_eq!(
+            db.get_config(crate::models::CONFIG_CORE_FORMATTING_ENABLED, 0, 0)
+                .unwrap()
+                .as_deref(),
+            Some(if expected_formatting { "1" } else { "0" })
         );
         assert_eq!(db.is_core_formatting_enabled(), expected_formatting);
     }

@@ -614,7 +614,7 @@ fn test_build_format_context_visibility_and_toggle() {
         crate::models::CONFIG_CORE_FORMATTING_ENABLED,
         pub_proj,
         0,
-        90,
+        crate::models::ACCESS_ADMINISTRATOR,
         crate::models::CONFIG_TYPE_INT,
         "0",
     )
@@ -627,18 +627,33 @@ fn test_build_format_context_visibility_and_toggle() {
     let other_proj_ctx = build_format_context(&db, priv_proj, &dev, &[&corpus_str], &users);
     assert!(other_proj_ctx.enabled);
 
-    // User override re-enables formatting for dev even on pub_proj
+    // User override re-enables formatting for dev even on pub_proj, while rep stays disabled
     db.set_config_entry(
         crate::models::CONFIG_CORE_FORMATTING_ENABLED,
         0,
         dev.id,
-        90,
+        crate::models::ACCESS_ADMINISTRATOR,
         crate::models::CONFIG_TYPE_INT,
         "1",
     )
     .unwrap();
     let dev_override_ctx = build_format_context(&db, pub_proj, &dev, &[&corpus_str], &users);
     assert!(dev_override_ctx.enabled);
+    let rep_still_off_ctx = build_format_context(&db, pub_proj, &rep, &[&corpus_str], &users);
+    assert!(!rep_still_off_ctx.enabled);
+
+    // Combined project+user override beats user-only override
+    db.set_config_entry(
+        crate::models::CONFIG_CORE_FORMATTING_ENABLED,
+        pub_proj,
+        dev.id,
+        crate::models::ACCESS_ADMINISTRATOR,
+        crate::models::CONFIG_TYPE_INT,
+        "0",
+    )
+    .unwrap();
+    let dev_proj_override_ctx = build_format_context(&db, pub_proj, &dev, &[&corpus_str], &users);
+    assert!(!dev_proj_override_ctx.enabled);
 }
 
 async fn test_http_login(

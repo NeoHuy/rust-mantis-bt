@@ -3952,18 +3952,18 @@ fn test_core_formatting_config_toggle() {
             .as_deref(),
         Some("1")
     );
-    assert!(db.is_core_formatting_enabled());
+    assert!(db.is_core_formatting_enabled_for(0, 0));
 
     db.set_core_formatting_enabled(false).unwrap();
-    assert!(!db.is_core_formatting_enabled());
+    assert!(!db.is_core_formatting_enabled_for(0, 0));
 
     db.set_core_formatting_enabled(true).unwrap();
-    assert!(db.is_core_formatting_enabled());
+    assert!(db.is_core_formatting_enabled_for(0, 0));
 
     // Deleting the override falls back to enabled
     db.delete_config(crate::models::CONFIG_CORE_FORMATTING_ENABLED, 0, 0)
         .unwrap();
-    assert!(db.is_core_formatting_enabled());
+    assert!(db.is_core_formatting_enabled_for(0, 0));
 }
 
 #[test]
@@ -4066,7 +4066,7 @@ fn test_migrate_cleans_up_legacy_plugin_artifacts_and_preserves_formatting_pref(
                 .as_deref(),
             Some(if expected_formatting { "1" } else { "0" })
         );
-        assert_eq!(db.is_core_formatting_enabled(), expected_formatting);
+        assert_eq!(db.is_core_formatting_enabled_for(0, 0), expected_formatting);
     }
 }
 

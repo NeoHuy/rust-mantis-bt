@@ -9203,10 +9203,6 @@ impl Db {
         }
     }
 
-    pub fn is_core_formatting_enabled(&self) -> bool {
-        self.is_core_formatting_enabled_for(0, 0)
-    }
-
     pub fn set_core_formatting_enabled(&self, enabled: bool) -> rusqlite::Result<()> {
         self.set_config_entry(
             crate::models::CONFIG_CORE_FORMATTING_ENABLED,

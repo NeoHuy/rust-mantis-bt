@@ -154,7 +154,7 @@ async fn test_phase2_m3_core_formatting_mentions_end_to_end() {
     // ─────────────────────────────────────────────────────────────────────────
     // TEST PART 1: Rendering when core_formatting_enabled is ON vs OFF
     // ─────────────────────────────────────────────────────────────────────────
-    assert!(db.is_core_formatting_enabled());
+    assert!(db.is_core_formatting_enabled_for(0, 0));
 
     // On a fresh installation (before any /adm_config_set), core_formatting_enabled is already listed
     let res = app
@@ -225,7 +225,7 @@ async fn test_phase2_m3_core_formatting_mentions_end_to_end() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    assert!(!db.is_core_formatting_enabled());
+    assert!(!db.is_core_formatting_enabled_for(0, 0));
 
     // Visit /view_bug_page/{bug1_id} when disabled -> plain text, no markdown tags
     let res = app
@@ -277,7 +277,7 @@ async fn test_phase2_m3_core_formatting_mentions_end_to_end() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    assert!(db.is_core_formatting_enabled());
+    assert!(db.is_core_formatting_enabled_for(0, 0));
 
     // Scoped project override (pub_proj_id, 0) = 0 disables formatting for this project
     let res = app

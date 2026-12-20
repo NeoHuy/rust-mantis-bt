@@ -588,7 +588,7 @@ fn test_build_format_context_visibility_and_toggle() {
     let users = db.list_users(None, false).unwrap();
 
     // Reporter sees public bug & public note only (not private bug or private note)
-    let rep_ctx = build_format_context(&db, &rep, &[&corpus_str], &users);
+    let rep_ctx = build_format_context(&db, pub_proj, &rep, &[&corpus_str], &users);
     assert!(rep_ctx.enabled);
     assert!(rep_ctx.issue_refs.contains_key(&pub_bug));
     assert!(!rep_ctx.issue_refs.contains_key(&priv_bug));
@@ -597,16 +597,48 @@ fn test_build_format_context_visibility_and_toggle() {
     assert!(rep_ctx.valid_usernames.contains("fmt_dev"));
 
     // Developer sees all
-    let dev_ctx = build_format_context(&db, &dev, &[&corpus_str], &users);
+    let dev_ctx = build_format_context(&db, pub_proj, &dev, &[&corpus_str], &users);
     assert!(dev_ctx.issue_refs.contains_key(&priv_bug));
     assert!(dev_ctx.note_refs.contains_key(&priv_note));
 
     // When core formatting is disabled, build_format_context skips DB lookups
     db.set_core_formatting_enabled(false).unwrap();
-    let off_ctx = build_format_context(&db, &dev, &[&corpus_str], &users);
+    let off_ctx = build_format_context(&db, pub_proj, &dev, &[&corpus_str], &users);
     assert!(!off_ctx.enabled);
     assert!(off_ctx.issue_refs.is_empty());
     assert!(off_ctx.note_refs.is_empty());
+
+    // Scoped project/user overrides take effect over global setting
+    db.set_core_formatting_enabled(true).unwrap();
+    db.set_config_entry(
+        crate::models::CONFIG_CORE_FORMATTING_ENABLED,
+        pub_proj,
+        0,
+        90,
+        crate::models::CONFIG_TYPE_INT,
+        "0",
+    )
+    .unwrap();
+    let proj_off_ctx = build_format_context(&db, pub_proj, &rep, &[&corpus_str], &users);
+    assert!(!proj_off_ctx.enabled);
+    assert!(proj_off_ctx.issue_refs.is_empty());
+
+    // Another project still inherits global enabled=true
+    let other_proj_ctx = build_format_context(&db, priv_proj, &dev, &[&corpus_str], &users);
+    assert!(other_proj_ctx.enabled);
+
+    // User override re-enables formatting for dev even on pub_proj
+    db.set_config_entry(
+        crate::models::CONFIG_CORE_FORMATTING_ENABLED,
+        0,
+        dev.id,
+        90,
+        crate::models::CONFIG_TYPE_INT,
+        "1",
+    )
+    .unwrap();
+    let dev_override_ctx = build_format_context(&db, pub_proj, &dev, &[&corpus_str], &users);
+    assert!(dev_override_ctx.enabled);
 }
 
 async fn test_http_login(

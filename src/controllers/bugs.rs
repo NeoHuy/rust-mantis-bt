@@ -2060,11 +2060,12 @@ pub async fn bug_report(
 
 fn build_format_context(
     db: &Db,
+    project_id: i64,
     viewer: &User,
     text_corpus: &[&str],
     users: &[User],
 ) -> views::formatting::FormatContext {
-    let formatting_enabled = db.is_core_formatting_enabled();
+    let formatting_enabled = db.is_core_formatting_enabled_for(project_id, viewer.id);
     let mut format_ctx = views::formatting::FormatContext {
         enabled: formatting_enabled,
         ..Default::default()
@@ -2425,7 +2426,7 @@ pub async fn view_bug_page(
     for n in &notes {
         text_corpus.push(n.note.as_str());
     }
-    let format_ctx = build_format_context(&db, &ctx.user, &text_corpus, &users);
+    let format_ctx = build_format_context(&db, bug.project_id, &ctx.user, &text_corpus, &users);
 
     let notes_html = views::bugs::render_bugnotes_section_html(
         &notes,

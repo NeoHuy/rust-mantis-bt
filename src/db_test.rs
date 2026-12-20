@@ -3967,6 +3967,35 @@ fn test_core_formatting_config_toggle() {
 }
 
 #[test]
+fn test_core_formatting_scoped_overrides_precedence() {
+    let db = Db::open_in_memory().unwrap();
+    let key = crate::models::CONFIG_CORE_FORMATTING_ENABLED;
+    let ty = crate::models::CONFIG_TYPE_INT;
+
+    // Seeded global default is enabled
+    assert!(db.is_core_formatting_enabled_for(10, 20));
+
+    // Global (0, 0) = 0 disables formatting everywhere
+    db.set_config_entry(key, 0, 0, 90, ty, "0").unwrap();
+    assert!(!db.is_core_formatting_enabled_for(10, 20));
+
+    // Project override (10, 0) = 1 overrides global for project 10 only
+    db.set_config_entry(key, 10, 0, 90, ty, "1").unwrap();
+    assert!(db.is_core_formatting_enabled_for(10, 20));
+    assert!(!db.is_core_formatting_enabled_for(11, 20));
+
+    // User override (0, 20) = 0 overrides project override (10, 0) = 1
+    db.set_config_entry(key, 0, 20, 90, ty, "0").unwrap();
+    assert!(!db.is_core_formatting_enabled_for(10, 20));
+    assert!(db.is_core_formatting_enabled_for(10, 21));
+
+    // Project+User override (10, 20) = 1 has highest precedence
+    db.set_config_entry(key, 10, 20, 90, ty, "1").unwrap();
+    assert!(db.is_core_formatting_enabled_for(10, 20));
+    assert!(!db.is_core_formatting_enabled_for(11, 20));
+}
+
+#[test]
 fn test_migrate_cleans_up_legacy_plugin_artifacts_and_preserves_formatting_pref() {
     struct TempDbGuard(std::path::PathBuf);
     impl Drop for TempDbGuard {

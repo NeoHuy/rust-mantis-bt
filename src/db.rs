@@ -9185,9 +9185,13 @@ impl Db {
         Ok(Some((token_id, user, scope)))
     }
 
-    pub fn is_core_formatting_enabled(&self) -> bool {
+    pub fn is_core_formatting_enabled_for(&self, project_id: i64, user_id: i64) -> bool {
         match self
-            .get_config(crate::models::CONFIG_CORE_FORMATTING_ENABLED, 0, 0)
+            .get_config(
+                crate::models::CONFIG_CORE_FORMATTING_ENABLED,
+                project_id,
+                user_id,
+            )
             .ok()
             .flatten()
         {
@@ -9197,6 +9201,10 @@ impl Db {
             }
             None => true,
         }
+    }
+
+    pub fn is_core_formatting_enabled(&self) -> bool {
+        self.is_core_formatting_enabled_for(0, 0)
     }
 
     pub fn set_core_formatting_enabled(&self, enabled: bool) -> rusqlite::Result<()> {

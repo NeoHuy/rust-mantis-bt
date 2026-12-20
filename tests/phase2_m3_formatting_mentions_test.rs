@@ -279,6 +279,111 @@ async fn test_phase2_m3_core_formatting_mentions_end_to_end() {
     assert_eq!(res.status(), StatusCode::SEE_OTHER);
     assert!(db.is_core_formatting_enabled());
 
+    // Scoped project override (pub_proj_id, 0) = 0 disables formatting for this project
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/adm_config_set")
+                .header("cookie", &admin_cookie)
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "config_id=core_formatting_enabled&project_id={}&user_id=0&config_type=1&value=0",
+                    pub_proj_id
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/view_bug_page/{}", bug1_id))
+                .header("cookie", &admin_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(res.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let html = String::from_utf8_lossy(&body);
+    assert!(
+        !html.contains(r#"<div class="formatted-text">"#),
+        "Project override should disable core formatting for issues in that project"
+    );
+
+    // Scoped user override (0, 1) = 1 re-enables formatting for administrator
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/adm_config_set")
+                .header("cookie", &admin_cookie)
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(
+                    "config_id=core_formatting_enabled&project_id=0&user_id=1&config_type=1&value=1",
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/view_bug_page/{}", bug1_id))
+                .header("cookie", &admin_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(res.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let html = String::from_utf8_lossy(&body);
+    assert!(
+        html.contains(r#"<div class="formatted-text">"#),
+        "User override should re-enable core formatting for that user"
+    );
+
+    // Remove temporary scoped overrides
+    for body_form in [
+        format!(
+            "config_id=core_formatting_enabled&project_id={}&user_id=0",
+            pub_proj_id
+        ),
+        "config_id=core_formatting_enabled&project_id=0&user_id=1".to_string(),
+    ] {
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/adm_config_delete")
+                    .header("cookie", &admin_cookie)
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(Body::from(body_form))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // TEST PART 2: Non-leakage of private issue summaries in #123 links
     // ─────────────────────────────────────────────────────────────────────────

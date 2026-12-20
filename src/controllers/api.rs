@@ -1,5 +1,4 @@
 use crate::auth::{make_cookie_header_with_path, parse_cookies, ApiAuth, AuthContext};
-use crate::controllers::parse_bool;
 use crate::db::Db;
 use crate::models::{
     AccessLevel, BugFilter, BugPriority, BugReproducibility, BugResolution, BugSeverity, BugStatus,
@@ -34,7 +33,7 @@ fn forbidden_html(ctx: &AuthContext, msg: &str) -> Response {
         .into_response()
 }
 
-// ─── Web UI: API Tokens & Plugin Management ─────────────────────────────────
+// ─── Web UI: API Tokens ─────────────────────────────────────────────────────
 
 pub async fn api_tokens_page(
     headers: HeaderMap,
@@ -151,57 +150,6 @@ pub async fn api_token_revoke(
         let _ = db.revoke_api_token(id, ctx.user.id);
     }
     Redirect::to("/api_tokens_page?msg=Token+revoked").into_response()
-}
-
-pub async fn manage_plugin_page(
-    State(db): State<Db>,
-    ctx: AuthContext,
-    Query(q): Query<FlashQuery>,
-) -> Response {
-    if ctx.user.access_level < 90 {
-        return forbidden_html(&ctx, "Administrator access required to manage plugins.");
-    }
-
-    let plugins = db.list_plugins().unwrap_or_default();
-    let audit_count = db
-        .get_config("plugin_event_audit_count", 0, 0)
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| "0".to_string());
-
-    views::api::render_manage_plugin_page(
-        &ctx,
-        &plugins,
-        &audit_count,
-        q.msg.as_deref(),
-        q.err.as_deref(),
-    )
-    .into_response()
-}
-
-#[derive(Deserialize)]
-pub struct PluginToggleForm {
-    pub enabled: Option<String>,
-}
-
-pub async fn manage_plugin_toggle(
-    State(db): State<Db>,
-    ctx: AuthContext,
-    Path(basename): Path<String>,
-    axum::Form(form): axum::Form<PluginToggleForm>,
-) -> Response {
-    if ctx.user.access_level < crate::models::ACCESS_ADMINISTRATOR {
-        return forbidden_html(&ctx, "Administrator access required.");
-    }
-    let enabled = parse_bool(form.enabled.as_deref());
-    match db.set_plugin_enabled_admin(&basename, enabled) {
-        Ok(()) => Redirect::to("/manage_plugin_page?msg=Plugin+updated").into_response(),
-        Err(e) => Redirect::to(&format!(
-            "/manage_plugin_page?err={}",
-            crate::models::url_encode(&crate::controllers::sanitize_error_message(&e))
-        ))
-        .into_response(),
-    }
 }
 
 // ─── MantisBT-Compatible JSON REST API (`/api/rest/...`) ────────────────────
@@ -984,11 +932,6 @@ pub fn router() -> Router<Db> {
         )
         .route("/api_token_create", post(api_token_create))
         .route("/api_token_revoke/:id", post(api_token_revoke))
-        .route("/manage_plugin_page", get(manage_plugin_page))
-        .route(
-            "/manage_plugin_toggle/:basename",
-            post(manage_plugin_toggle),
-        )
         .route("/api/rest/users/me", get(rest_users_me))
         .route("/api/rest/projects", get(rest_list_projects))
         .route("/api/rest/projects/:id", get(rest_get_project))

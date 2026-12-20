@@ -88,7 +88,6 @@ pub fn render_layout_with_refresh(
             || title.contains("Project")
             || title.contains("User")
             || title.contains("Custom Field")
-            || title.contains("Plugin")
             || title.contains("Email Queue")
             || title.contains("Configuration")
             || title.contains("Global Profiles")
@@ -182,8 +181,6 @@ pub fn render_layout_with_refresh(
             "tags"
         } else if title.contains("Custom Field") {
             "custom_fields"
-        } else if title.contains("Plugin") {
-            "plugins"
         } else if title.contains("Jira") {
             "jira"
         } else if title.contains("Email Queue") {

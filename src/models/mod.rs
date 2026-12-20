@@ -47,10 +47,6 @@ pub const STATUS_ASSIGNED: i32 = 50;
 pub const STATUS_RESOLVED: i32 = 80;
 pub const STATUS_CLOSED: i32 = 90;
 
-// Well-known Plugin Identifiers
-pub const PLUGIN_CORE_FORMATTING: &str = "MantisCoreFormatting";
-pub const TOGGLEABLE_CORE_PLUGINS: &[&str] = &[PLUGIN_CORE_FORMATTING];
-
 pub fn env_flag_enabled(name: &str) -> bool {
     std::env::var(name)
         .map(|v| {
@@ -67,7 +63,6 @@ pub struct SiteOverviewStats {
     pub issues_count: i64,
     pub bugnotes_count: i64,
     pub attachments_count: i64,
-    pub plugins_count: i64,
     pub pending_emails_count: i64,
 }
 

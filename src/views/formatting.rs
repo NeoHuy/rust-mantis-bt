@@ -15,7 +15,7 @@ pub struct IssueRefInfo {
     pub summary: String,
 }
 
-/// Rendering context for MantisCoreFormatting passed from controllers to views.
+/// Rendering context for core text formatting passed from controllers to views.
 #[derive(Debug, Clone, Default)]
 pub struct FormatContext {
     pub enabled: bool,
@@ -1330,7 +1330,7 @@ fn render_code_block(fence_lang: &str, fence_code: &str) -> String {
     }
 }
 
-/// Formats text according to MantisCoreFormatting rules with XSS protection.
+/// Formats text according to core text formatting rules with XSS protection.
 ///
 /// When disabled, returns plain HTML-escaped text.
 /// When enabled, renders safe Markdown, issue/bugnote links, auto-links, and mentions.

@@ -1,5 +1,5 @@
 use crate::auth::AuthContext;
-use crate::models::{ApiToken, PluginItem};
+use crate::models::ApiToken;
 use crate::views::layout::render_layout;
 use crate::views::{format_timestamp, html_escape};
 use axum::response::Html;
@@ -211,99 +211,6 @@ pub fn render_api_tokens_page(
     );
 
     render_layout("API Tokens", ctx, msg, &content)
-}
-
-pub fn render_manage_plugin_page(
-    ctx: &AuthContext,
-    plugins: &[PluginItem],
-    audit_count: &str,
-    msg: Option<&str>,
-    err: Option<&str>,
-) -> Html<String> {
-    let err_banner = err
-        .map(|e| format!(r#"<div class="flash-error">{}</div>"#, html_escape(e)))
-        .unwrap_or_default();
-
-    let mut rows_html = String::new();
-    for p in plugins {
-        let status_badge = if p.enabled != 0 {
-            r#"<span class="badge badge-success">Enabled</span>"#
-        } else {
-            r#"<span class="badge badge-warning">Disabled</span>"#
-        };
-        let prot_str = if p.protected != 0 { "Yes" } else { "No" };
-        let is_toggleable = p.protected == 0
-            || crate::models::TOGGLEABLE_CORE_PLUGINS.contains(&p.basename.as_str());
-        let action_html = if !is_toggleable {
-            "<em>Protected</em>".to_string()
-        } else {
-            let next_enabled = if p.enabled != 0 { "0" } else { "1" };
-            let btn_label = if p.enabled != 0 { "Disable" } else { "Enable" };
-            let btn_cls = if p.enabled != 0 {
-                "btn btn-secondary btn-sm"
-            } else {
-                "btn btn-primary btn-sm"
-            };
-            format!(
-                r#"<form method="POST" action="/manage_plugin_toggle/{}" class="inline-block m-0">
-                    <input type="hidden" name="enabled" value="{}">
-                    <button type="submit" class="{}">{}</button>
-                </form>"#,
-                html_escape(&p.basename),
-                next_enabled,
-                btn_cls,
-                btn_label
-            )
-        };
-
-        rows_html.push_str(&format!(
-            r#"<tr>
-                <td><strong>{}</strong></td>
-                <td>{}</td>
-                <td>{}</td>
-                <td>{}</td>
-                <td>{}</td>
-            </tr>"#,
-            html_escape(&p.basename),
-            status_badge,
-            prot_str,
-            p.priority,
-            action_html
-        ));
-    }
-
-    let content = format!(
-        r#"{}
-        <div class="widget-box widget-color-blue2">
-            <div class="widget-header">
-                <h4 class="widget-title"><i class="fa fa-plug" aria-hidden="true"></i> Installed Plugins ({}) — EventAuditLog Dispatched Events: {}</h4>
-            </div>
-            <div class="widget-body">
-                <div class="table-responsive">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>Plugin Basename</th>
-                                <th>Status</th>
-                                <th>Protected</th>
-                                <th>Priority</th>
-                                <th>Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>"#,
-        err_banner,
-        plugins.len(),
-        html_escape(audit_count),
-        rows_html
-    );
-
-    render_layout("Manage Plugins", ctx, msg, &content)
 }
 
 #[cfg(test)]

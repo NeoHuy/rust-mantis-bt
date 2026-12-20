@@ -4,10 +4,10 @@ use crate::models::{
     BugHistory, BugPriority, BugRelationship, BugReproducibility, BugResolution, BugRevision,
     BugSeverity, BugStatus, BugTag, BugUpdate, Bugnote, Category, ColumnContext, Config,
     CustomField, CustomFieldType, CustomFieldValue, EmailMessage, EmailNotificationMatrix,
-    JiraLink, JiraResolvedConfig, MyViewConfig, NewsItem, PluginItem, Project, ProjectFile,
-    ProjectVersion, RelationshipType, RevisionType, SavedFilter, Tag, TimeTrackingEntry,
-    TimelineEvent, User, UserPref, UserProfile, UserToken, WorkflowThresholds, WorkflowTransitions,
-    ACCESS_MANAGER, CONFIG_EMAIL_NOTIFICATIONS, CONFIG_TYPE_COMPLEX, CONFIG_WORKFLOW_THRESHOLDS,
+    JiraLink, JiraResolvedConfig, MyViewConfig, NewsItem, Project, ProjectFile, ProjectVersion,
+    RelationshipType, RevisionType, SavedFilter, Tag, TimeTrackingEntry, TimelineEvent, User,
+    UserPref, UserProfile, UserToken, WorkflowThresholds, WorkflowTransitions, ACCESS_MANAGER,
+    CONFIG_EMAIL_NOTIFICATIONS, CONFIG_TYPE_COMPLEX, CONFIG_WORKFLOW_THRESHOLDS,
     CONFIG_WORKFLOW_TRANSITIONS, FILTER_MATCH_ANY, MY_VIEW_CONFIG_ID,
 };
 use rusqlite::{params, Connection, OptionalExtension};
@@ -384,13 +384,6 @@ impl Db {
                 UNIQUE (user_id, name)
             );
 
-            CREATE TABLE IF NOT EXISTS mantis_plugin_table (
-                basename TEXT PRIMARY KEY,
-                enabled INTEGER NOT NULL DEFAULT 1,
-                protected INTEGER NOT NULL DEFAULT 0,
-                priority INTEGER NOT NULL DEFAULT 3
-            );
-
             CREATE TABLE IF NOT EXISTS mantis_jira_links_table (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 bug_id INTEGER NOT NULL,
@@ -703,16 +696,43 @@ impl Db {
             )?;
         }
 
-        // Default core plugins seed
-        conn.execute(
-            "INSERT OR IGNORE INTO mantis_plugin_table (basename, enabled, protected, priority)
-             VALUES ('MantisCoreFormatting', 1, 1, 3)",
+        // Migrate legacy MantisCoreFormatting preference (if explicitly disabled) and drop plugin artifacts
+        let has_plugin_table: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'mantis_plugin_table'",
             [],
+            |r| r.get(0),
         )?;
+        if has_plugin_table > 0 {
+            let legacy_formatting_enabled: Option<i32> = conn
+                .query_row(
+                    "SELECT enabled FROM mantis_plugin_table WHERE basename = 'MantisCoreFormatting'",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if legacy_formatting_enabled == Some(0) {
+                conn.execute(
+                    "INSERT OR IGNORE INTO mantis_config_table (config_id, project_id, user_id, access_reqd, type, value)
+                     VALUES (?1, 0, 0, 90, ?2, '0')",
+                    params![
+                        crate::models::CONFIG_CORE_FORMATTING_ENABLED,
+                        crate::models::CONFIG_TYPE_INT
+                    ],
+                )?;
+            }
+        }
+        // Seed default core_formatting_enabled = 1 so it is discoverable in /adm_config_report
         conn.execute(
-            "INSERT OR IGNORE INTO mantis_plugin_table (basename, enabled, protected, priority)
-             VALUES ('EventAuditLog', 1, 0, 3)",
-            [],
+            "INSERT OR IGNORE INTO mantis_config_table (config_id, project_id, user_id, access_reqd, type, value)
+             VALUES (?1, 0, 0, 90, ?2, '1')",
+            params![
+                crate::models::CONFIG_CORE_FORMATTING_ENABLED,
+                crate::models::CONFIG_TYPE_INT
+            ],
+        )?;
+        conn.execute_batch(
+            "DROP TABLE IF EXISTS mantis_plugin_table;
+             DELETE FROM mantis_config_table WHERE config_id = 'plugin_event_audit_count';",
         )?;
 
         Ok(())
@@ -2166,8 +2186,6 @@ impl Db {
             conn.query_row("SELECT COUNT(*) FROM mantis_bug_file_table", [], |r| {
                 r.get(0)
             })?;
-        let plugins_count: i64 =
-            conn.query_row("SELECT COUNT(*) FROM mantis_plugin_table", [], |r| r.get(0))?;
         let pending_emails_count: i64 =
             conn.query_row("SELECT COUNT(*) FROM mantis_email_table", [], |r| r.get(0))?;
 
@@ -2177,7 +2195,6 @@ impl Db {
             issues_count,
             bugnotes_count,
             attachments_count,
-            plugins_count,
             pending_emails_count,
         })
     }
@@ -8402,32 +8419,6 @@ impl Db {
         for addr in sorted {
             let _ = self.enqueue_email(conn, &addr, event_subject, event_body);
         }
-
-        // Plugin hook: if EventAuditLog plugin is enabled, increment plugin_event_audit_count
-        let audit_enabled: i32 = conn
-            .query_row(
-                "SELECT enabled FROM mantis_plugin_table WHERE basename = 'EventAuditLog'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap_or(0);
-        if audit_enabled != 0 {
-            let prev_count: i64 = conn
-                .query_row(
-                    "SELECT value FROM mantis_config_table WHERE config_id = 'plugin_event_audit_count' AND project_id = 0 AND user_id = 0",
-                    [],
-                    |row| row.get::<_, String>(0),
-                )
-                .ok()
-                .and_then(|s| s.parse::<i64>().ok())
-                .unwrap_or(0);
-            let _ = conn.execute(
-                "INSERT INTO mantis_config_table (config_id, project_id, user_id, access_reqd, type, value)
-                 VALUES ('plugin_event_audit_count', 0, 0, 0, 90, ?1)
-                 ON CONFLICT (config_id, project_id, user_id) DO UPDATE SET value = excluded.value",
-                params![(prev_count + 1).to_string()],
-            );
-        }
     }
 
     pub fn notify_bug_mentions(
@@ -9033,7 +9024,7 @@ impl Db {
         Ok(out)
     }
 
-    // ─── Sub-project 5: API Tokens (`mantis_api_token_table`) & Plugins ──────
+    // ─── Sub-project 5: API Tokens (`mantis_api_token_table`) ────────────────
 
     pub fn create_api_token(&self, user_id: i64, name: &str) -> Result<(i64, String), String> {
         self.create_api_token_with_scope(user_id, name, "api")
@@ -9194,73 +9185,33 @@ impl Db {
         Ok(Some((token_id, user, scope)))
     }
 
-    pub fn list_plugins(&self) -> rusqlite::Result<Vec<PluginItem>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT basename, enabled, protected, priority
-             FROM mantis_plugin_table
-             ORDER BY protected DESC, priority ASC, basename ASC",
-        )?;
-        let rows = stmt.query_map([], |row| {
-            Ok(PluginItem {
-                basename: row.get(0)?,
-                enabled: row.get(1)?,
-                protected: row.get(2)?,
-                priority: row.get(3)?,
-            })
-        })?;
-        rows.collect()
-    }
-
-    fn set_plugin_enabled_internal(
-        &self,
-        basename: &str,
-        enabled: bool,
-        allow_toggleable_core: bool,
-    ) -> Result<(), String> {
-        let conn = self.conn();
-        let protected: i32 = conn
-            .query_row(
-                "SELECT protected FROM mantis_plugin_table WHERE basename = ?1",
-                params![basename],
-                |row| row.get(0),
+    pub fn is_core_formatting_enabled_for(&self, project_id: i64, user_id: i64) -> bool {
+        match self
+            .get_config(
+                crate::models::CONFIG_CORE_FORMATTING_ENABLED,
+                project_id,
+                user_id,
             )
-            .map_err(|_| format!("Plugin '{}' not found", basename))?;
-        if protected != 0
-            && !enabled
-            && (!allow_toggleable_core
-                || !crate::models::TOGGLEABLE_CORE_PLUGINS.contains(&basename))
+            .ok()
+            .flatten()
         {
-            return Err(format!(
-                "Protected plugin '{}' cannot be disabled",
-                basename
-            ));
+            Some(val) => {
+                let v = val.trim().to_ascii_lowercase();
+                !(v == "0" || v == "false" || v == "off" || v == "no")
+            }
+            None => true,
         }
-        conn.execute(
-            "UPDATE mantis_plugin_table SET enabled = ?1 WHERE basename = ?2",
-            params![if enabled { 1 } else { 0 }, basename],
+    }
+
+    pub fn set_core_formatting_enabled(&self, enabled: bool) -> rusqlite::Result<()> {
+        self.set_config_entry(
+            crate::models::CONFIG_CORE_FORMATTING_ENABLED,
+            0,
+            0,
+            90,
+            crate::models::CONFIG_TYPE_INT,
+            if enabled { "1" } else { "0" },
         )
-        .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    pub fn set_plugin_enabled(&self, basename: &str, enabled: bool) -> Result<(), String> {
-        self.set_plugin_enabled_internal(basename, enabled, false)
-    }
-
-    pub fn set_plugin_enabled_admin(&self, basename: &str, enabled: bool) -> Result<(), String> {
-        self.set_plugin_enabled_internal(basename, enabled, true)
-    }
-
-    pub fn is_plugin_enabled(&self, basename: &str) -> bool {
-        let conn = self.conn();
-        conn.query_row(
-            "SELECT enabled FROM mantis_plugin_table WHERE basename = ?1",
-            params![basename],
-            |row| row.get::<_, i32>(0),
-        )
-        .unwrap_or(0)
-            != 0
     }
 
     // ─── Jira Integration (`mantis_jira_links_table`) ────────────────────────

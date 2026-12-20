@@ -3944,6 +3944,7 @@ fn test_get_bugnotes_by_ids() {
 #[test]
 fn test_core_formatting_config_toggle() {
     let db = Db::open_in_memory().unwrap();
+    let global_enabled = || db.is_core_formatting_enabled_for(0, 0);
 
     // Seeded as enabled ('1') on fresh databases so it is visible in /adm_config_report
     assert_eq!(
@@ -3952,18 +3953,18 @@ fn test_core_formatting_config_toggle() {
             .as_deref(),
         Some("1")
     );
-    assert!(db.is_core_formatting_enabled_for(0, 0));
+    assert!(global_enabled());
 
     db.set_core_formatting_enabled(false).unwrap();
-    assert!(!db.is_core_formatting_enabled_for(0, 0));
+    assert!(!global_enabled());
 
     db.set_core_formatting_enabled(true).unwrap();
-    assert!(db.is_core_formatting_enabled_for(0, 0));
+    assert!(global_enabled());
 
     // Deleting the override falls back to enabled
     db.delete_config(crate::models::CONFIG_CORE_FORMATTING_ENABLED, 0, 0)
         .unwrap();
-    assert!(db.is_core_formatting_enabled_for(0, 0));
+    assert!(global_enabled());
 }
 
 #[test]

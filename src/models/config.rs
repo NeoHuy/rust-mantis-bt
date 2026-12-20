@@ -8,6 +8,7 @@ pub const CONFIG_TYPE_COMPLEX: i32 = 3;
 pub const CONFIG_WORKFLOW_THRESHOLDS: &str = "workflow_thresholds";
 pub const CONFIG_WORKFLOW_TRANSITIONS: &str = "workflow_transitions";
 pub const CONFIG_EMAIL_NOTIFICATIONS: &str = "email_notifications";
+pub const CONFIG_CORE_FORMATTING_ENABLED: &str = "core_formatting_enabled";
 
 pub const ALL_STATUSES: &[(i32, &str)] = &[
     (10, "new"),

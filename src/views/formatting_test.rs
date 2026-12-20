@@ -316,7 +316,7 @@ fn test_attribute_breakout_in_issue_summary_is_escaped() {
 }
 
 #[test]
-fn test_plugin_toggle_on_vs_off_identical_input() {
+fn test_core_formatting_toggle_on_vs_off_identical_input() {
     let text = "Issue #101 has **bold** and `code` with @alice on https://example.com";
     let ctx_off = sample_context(false);
     let ctx_on = sample_context(true);

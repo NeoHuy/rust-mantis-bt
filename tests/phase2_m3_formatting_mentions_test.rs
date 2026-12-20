@@ -152,11 +152,11 @@ async fn test_phase2_m3_core_formatting_mentions_end_to_end() {
         .unwrap();
 
     // ─────────────────────────────────────────────────────────────────────────
-    // TEST PART 1: Rendering when MantisCoreFormatting is ENABLED vs DISABLED
+    // TEST PART 1: Rendering when core_formatting_enabled is ON vs OFF
     // ─────────────────────────────────────────────────────────────────────────
-    assert!(db.is_plugin_enabled("MantisCoreFormatting"));
+    assert!(db.is_core_formatting_enabled());
 
-    // Visit /view_bug_page/{bug1_id} with MantisCoreFormatting enabled
+    // Visit /view_bug_page/{bug1_id} with core formatting enabled
     let res = app
         .clone()
         .oneshot(
@@ -185,22 +185,24 @@ async fn test_phase2_m3_core_formatting_mentions_end_to_end() {
     assert!(html.contains(r#"<a href="https://mantisbt.org" target="_blank" rel="noopener noreferrer nofollow">https://mantisbt.org</a>"#));
     assert!(html.contains("<ul><li>item 1</li><li>item 2</li></ul>"));
 
-    // Toggle plugin OFF via /manage_plugin_toggle/MantisCoreFormatting
+    // Toggle core formatting OFF via /adm_config_set
     let res = app
         .clone()
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri("/manage_plugin_toggle/MantisCoreFormatting")
+                .uri("/adm_config_set")
                 .header("cookie", &admin_cookie)
                 .header("content-type", "application/x-www-form-urlencoded")
-                .body(Body::from("enabled=0"))
+                .body(Body::from(
+                    "config_id=core_formatting_enabled&project_id=0&user_id=0&config_type=1&value=0",
+                ))
                 .unwrap(),
         )
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    assert!(!db.is_plugin_enabled("MantisCoreFormatting"));
+    assert!(!db.is_core_formatting_enabled());
 
     // Visit /view_bug_page/{bug1_id} when disabled -> plain text, no markdown tags
     let res = app
@@ -223,34 +225,36 @@ async fn test_phase2_m3_core_formatting_mentions_end_to_end() {
 
     assert!(
         !html.contains(r#"<div class="formatted-text">"#),
-        "Formatted container must not appear when plugin is disabled"
+        "Formatted container must not appear when core formatting is disabled"
     );
     assert!(
         !html.contains("<strong>bold markdown</strong>"),
-        "Markdown tags must not render when plugin is disabled"
+        "Markdown tags must not render when core formatting is disabled"
     );
     assert!(
         !html.contains("<a href=\"https://mantisbt.org\""),
-        "URLs must not be auto-linked when plugin is disabled"
+        "URLs must not be auto-linked when core formatting is disabled"
     );
     assert!(html.contains("**bold markdown**"));
 
-    // Re-enable MantisCoreFormatting
+    // Re-enable core formatting via /adm_config_set
     let res = app
         .clone()
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri("/manage_plugin_toggle/MantisCoreFormatting")
+                .uri("/adm_config_set")
                 .header("cookie", &admin_cookie)
                 .header("content-type", "application/x-www-form-urlencoded")
-                .body(Body::from("enabled=1"))
+                .body(Body::from(
+                    "config_id=core_formatting_enabled&project_id=0&user_id=0&config_type=1&value=1",
+                ))
                 .unwrap(),
         )
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    assert!(db.is_plugin_enabled("MantisCoreFormatting"));
+    assert!(db.is_core_formatting_enabled());
 
     // ─────────────────────────────────────────────────────────────────────────
     // TEST PART 2: Non-leakage of private issue summaries in #123 links
@@ -636,8 +640,30 @@ async fn test_phase2_m3_core_formatting_mentions_end_to_end() {
     );
 
     // ─────────────────────────────────────────────────────────────────────────
-    // TEST PART 4: Manage Plugins UI toggle for MantisCoreFormatting
+    // TEST PART 4: Configuration Report exposes core_formatting_enabled and /manage_plugin_page is removed
     // ─────────────────────────────────────────────────────────────────────────
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/adm_config_report")
+                .header("cookie", &admin_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(res.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let config_html = String::from_utf8_lossy(&body);
+    assert!(
+        config_html.contains("core_formatting_enabled"),
+        "Configuration Report UI must display core_formatting_enabled"
+    );
+
     let res = app
         .clone()
         .oneshot(
@@ -650,15 +676,7 @@ async fn test_phase2_m3_core_formatting_mentions_end_to_end() {
         )
         .await
         .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let body = axum::body::to_bytes(res.into_body(), 1024 * 1024)
-        .await
-        .unwrap();
-    let plugin_html = String::from_utf8_lossy(&body);
-    assert!(
-        plugin_html.contains(r#"action="/manage_plugin_toggle/MantisCoreFormatting""#),
-        "Manage Plugins UI must render toggle button for MantisCoreFormatting"
-    );
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
 
     // ─────────────────────────────────────────────────────────────────────────
     // TEST PART 5: Bulk ADD_NOTE @mentions & deduplication

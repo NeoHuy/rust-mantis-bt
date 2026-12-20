@@ -166,7 +166,6 @@ pub fn render_manage_overview_page_extended(
                             <tr><td class="label-col">Project Docs</td><td class="input-col">{}</td></tr>
                             <tr><td class="label-col">Revisions</td><td class="input-col">{}</td></tr>
                             <tr><td class="label-col">Auth Tokens</td><td class="input-col">{}</td></tr>
-                            <tr><td class="label-col">Registered Plugins</td><td class="input-col">{}</td></tr>
                             <tr><td class="label-col">Pending Email Queue</td><td class="input-col">{}</td></tr>
                         </table>
                     </div>
@@ -249,7 +248,6 @@ pub fn render_manage_overview_page_extended(
         ext.project_files_count,
         ext.revisions_count,
         ext.tokens_count,
-        stats.plugins_count,
         stats.pending_emails_count,
         config_rows,
         check_rows,

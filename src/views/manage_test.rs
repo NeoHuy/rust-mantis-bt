@@ -30,7 +30,6 @@ fn test_render_manage_overview_page_escapes_html_and_shows_error() {
         issues_count: 10,
         bugnotes_count: 4,
         attachments_count: 2,
-        plugins_count: 1,
         pending_emails_count: 0,
     };
     let runtime = SiteRuntimeConfig {

@@ -133,7 +133,7 @@ fn test_render_manage_tabs_rbac() {
     assert!(admin_tabs.contains("/manage_proj_page"));
     assert!(admin_tabs.contains("/manage_tags_page"));
     assert!(admin_tabs.contains("/manage_custom_field_page"));
-    assert!(admin_tabs.contains("/manage_plugin_page"));
+    assert!(!admin_tabs.contains("/manage_plugin_page"));
     assert!(admin_tabs.contains("/manage_jira_page"));
     assert!(admin_tabs.contains("/manage_email_queue_page"));
 

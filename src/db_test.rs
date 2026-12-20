@@ -1039,11 +1039,11 @@ fn test_email_queue_time_tracking_and_news() {
 }
 
 #[test]
-fn test_api_tokens_and_plugin_system() {
+fn test_api_tokens() {
     let db = Db::open_in_memory().unwrap();
     let admin = db.get_user_by_username("administrator").unwrap().unwrap();
 
-    // 1. Create and authenticate API token
+    // Create and authenticate API token
     let (tok_id, raw_tok) = db.create_api_token(admin.id, "CI Pipeline").unwrap();
     assert_eq!(raw_tok.len(), 64);
 
@@ -1061,57 +1061,6 @@ fn test_api_tokens_and_plugin_system() {
     // Revoke token -> subsequent auth fails
     assert!(db.revoke_api_token(tok_id, admin.id).unwrap());
     assert!(db.authenticate_api_token(&raw_tok).unwrap().is_none());
-
-    // 2. Plugin system & protected plugin guard
-    let plugins = db.list_plugins().unwrap();
-    assert_eq!(plugins.len(), 2);
-    assert!(db.is_plugin_enabled("MantisCoreFormatting"));
-    assert!(db.is_plugin_enabled("EventAuditLog"));
-
-    // Protected plugin cannot be disabled
-    assert!(db
-        .set_plugin_enabled("MantisCoreFormatting", false)
-        .is_err());
-
-    // EventAuditLog increments plugin_event_audit_count when enabled
-    let proj_id = db.create_project("PluginProj", 10, 10, "", true).unwrap();
-    let bug_id = db
-        .create_bug(
-            proj_id,
-            admin.id,
-            1,
-            "Test plugin event",
-            "desc",
-            "",
-            "",
-            30,
-            50,
-            10,
-            "",
-            "",
-            "",
-            "",
-            10,
-        )
-        .unwrap();
-    assert_eq!(
-        db.get_config("plugin_event_audit_count", 0, 0)
-            .unwrap()
-            .as_deref(),
-        Some("1")
-    );
-
-    // Disable EventAuditLog -> subsequent events do not increment counter
-    db.set_plugin_enabled("EventAuditLog", false).unwrap();
-    assert!(!db.is_plugin_enabled("EventAuditLog"));
-    db.add_bugnote(bug_id, admin.id, "Note while plugin disabled", 10)
-        .unwrap();
-    assert_eq!(
-        db.get_config("plugin_event_audit_count", 0, 0)
-            .unwrap()
-            .as_deref(),
-        Some("1")
-    );
 }
 
 #[test]
@@ -3993,38 +3942,91 @@ fn test_get_bugnotes_by_ids() {
 }
 
 #[test]
-fn test_set_plugin_enabled_admin() {
+fn test_core_formatting_config_toggle() {
     let db = Db::open_in_memory().unwrap();
 
-    // 1. Non-existent plugin fails
-    let err_not_found = db
-        .set_plugin_enabled_admin("NoSuchPlugin", false)
-        .unwrap_err();
-    assert!(err_not_found.contains("Plugin 'NoSuchPlugin' not found"));
+    // Defaults to enabled when no config entry exists
+    assert!(db.is_core_formatting_enabled());
 
-    // 2. Create another protected plugin not in TOGGLEABLE_CORE_PLUGINS
-    {
-        let conn = db.conn();
-        conn.execute(
-            "INSERT INTO mantis_plugin_table (basename, enabled, protected, priority) VALUES ('OtherProtected', 1, 1, 10)",
-            [],
-        ).unwrap();
+    db.set_core_formatting_enabled(false).unwrap();
+    assert!(!db.is_core_formatting_enabled());
+
+    db.set_core_formatting_enabled(true).unwrap();
+    assert!(db.is_core_formatting_enabled());
+
+    // Deleting the override falls back to enabled
+    db.delete_config(crate::models::CONFIG_CORE_FORMATTING_ENABLED, 0, 0)
+        .unwrap();
+    assert!(db.is_core_formatting_enabled());
+}
+
+#[test]
+fn test_migrate_cleans_up_legacy_plugin_artifacts_and_preserves_formatting_pref() {
+    struct TempDbGuard(std::path::PathBuf);
+    impl Drop for TempDbGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
     }
-    let err_protected = db
-        .set_plugin_enabled_admin("OtherProtected", false)
-        .unwrap_err();
-    assert!(err_protected.contains("Protected plugin 'OtherProtected' cannot be disabled"));
 
-    // 3. MantisCoreFormatting is in TOGGLEABLE_CORE_PLUGINS: can be toggled
-    assert!(db.is_plugin_enabled("MantisCoreFormatting"));
-    db.set_plugin_enabled_admin("MantisCoreFormatting", false)
-        .unwrap();
-    assert!(!db.is_plugin_enabled("MantisCoreFormatting"));
+    for (case_idx, legacy_enabled, legacy_count, expected_formatting) in
+        [(0usize, 0i32, "42", false), (1usize, 1i32, "7", true)]
+    {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let db_path = std::env::temp_dir().join(format!(
+            "rust_mantis_legacy_plugin_cleanup_{}_{}_{}.db",
+            std::process::id(),
+            nanos,
+            case_idx
+        ));
+        let _guard = TempDbGuard(db_path.clone());
+        let path_str = db_path.to_str().unwrap();
 
-    // Re-enable
-    db.set_plugin_enabled_admin("MantisCoreFormatting", true)
-        .unwrap();
-    assert!(db.is_plugin_enabled("MantisCoreFormatting"));
+        {
+            let conn = Connection::open(path_str).unwrap();
+            conn.execute_batch(&format!(
+                "CREATE TABLE mantis_plugin_table (
+                    basename TEXT PRIMARY KEY,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    protected INTEGER NOT NULL DEFAULT 0,
+                    priority INTEGER NOT NULL DEFAULT 3
+                );
+                INSERT INTO mantis_plugin_table (basename, enabled, protected, priority)
+                VALUES ('MantisCoreFormatting', {legacy_enabled}, 1, 3), ('EventAuditLog', 1, 0, 3);
+                CREATE TABLE mantis_config_table (
+                    config_id TEXT NOT NULL,
+                    project_id INTEGER NOT NULL DEFAULT 0,
+                    user_id INTEGER NOT NULL DEFAULT 0,
+                    access_reqd INTEGER NOT NULL DEFAULT 0,
+                    type INTEGER NOT NULL DEFAULT 90,
+                    value TEXT NOT NULL,
+                    PRIMARY KEY (config_id, project_id, user_id)
+                );
+                INSERT INTO mantis_config_table (config_id, project_id, user_id, access_reqd, type, value)
+                VALUES ('plugin_event_audit_count', 0, 0, 0, 90, '{legacy_count}');"
+            ))
+            .unwrap();
+        }
+
+        let db = Db::open(path_str).unwrap();
+        let table_exists: i64 = db
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'mantis_plugin_table'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(table_exists, 0);
+        assert_eq!(
+            db.get_config("plugin_event_audit_count", 0, 0).unwrap(),
+            None
+        );
+        assert_eq!(db.is_core_formatting_enabled(), expected_formatting);
+    }
 }
 
 #[test]

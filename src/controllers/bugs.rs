@@ -2064,7 +2064,7 @@ fn build_format_context(
     text_corpus: &[&str],
     users: &[User],
 ) -> views::formatting::FormatContext {
-    let formatting_enabled = db.is_plugin_enabled(crate::models::PLUGIN_CORE_FORMATTING);
+    let formatting_enabled = db.is_core_formatting_enabled();
     let mut format_ctx = views::formatting::FormatContext {
         enabled: formatting_enabled,
         ..Default::default()

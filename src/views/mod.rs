@@ -282,12 +282,6 @@ pub fn render_manage_tabs(ctx: &AuthContext, active_tab: &str) -> String {
             active_tab == "custom_fields",
         ));
         tabs.push((
-            "plugins",
-            "/manage_plugin_page",
-            r#"<i class="fa fa-plug" aria-hidden="true"></i> Manage Plugins"#,
-            active_tab == "plugins",
-        ));
-        tabs.push((
             "jira",
             "/manage_jira_page",
             r#"<i class="fa fa-exchange" aria-hidden="true"></i> Manage Jira"#,

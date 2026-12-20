@@ -15,11 +15,3 @@ pub struct ApiToken {
     pub date_created: i64,
     pub date_used: i64,
 }
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PluginItem {
-    pub basename: String,
-    pub enabled: i32,
-    pub protected: i32,
-    pub priority: i32,
-}

@@ -16,13 +16,6 @@ fn test_api_token_create_form_deserialize() {
 }
 
 #[test]
-fn test_plugin_toggle_form_deserialize() {
-    let form: PluginToggleForm =
-        serde_json::from_str(r#"{"enabled":"1"}"#).expect("deserialize toggle form");
-    assert_eq!(form.enabled.as_deref(), Some("1"));
-}
-
-#[test]
 fn test_issues_list_query_deserialize() {
     let q: IssuesListQuery =
         serde_json::from_str(r#"{"project_id":2,"page":3,"page_size":20}"#).unwrap();

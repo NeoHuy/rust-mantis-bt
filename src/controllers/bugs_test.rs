@@ -601,9 +601,8 @@ fn test_build_format_context_visibility_and_toggle() {
     assert!(dev_ctx.issue_refs.contains_key(&priv_bug));
     assert!(dev_ctx.note_refs.contains_key(&priv_note));
 
-    // When MantisCoreFormatting is disabled, build_format_context skips DB lookups
-    db.set_plugin_enabled_admin(crate::models::PLUGIN_CORE_FORMATTING, false)
-        .unwrap();
+    // When core formatting is disabled, build_format_context skips DB lookups
+    db.set_core_formatting_enabled(false).unwrap();
     let off_ctx = build_format_context(&db, &dev, &[&corpus_str], &users);
     assert!(!off_ctx.enabled);
     assert!(off_ctx.issue_refs.is_empty());

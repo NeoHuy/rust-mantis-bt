@@ -30,7 +30,7 @@ async fn login_as_admin(app: &axum::Router) -> String {
 }
 
 #[tokio::test]
-async fn test_rest_api_tokens_and_plugins_end_to_end() {
+async fn test_rest_api_and_tokens_end_to_end() {
     let db = Db::open_in_memory().unwrap();
     let proj_id = db
         .create_project("RestProject", 10, 10, "API Project", true)
@@ -251,7 +251,7 @@ async fn test_rest_api_tokens_and_plugins_end_to_end() {
     assert_eq!(patched["issues"][0]["status"]["id"], 80);
     assert_eq!(patched["issues"][0]["notes"][0]["time_tracking"], 45);
 
-    // 8. Check Plugin Management UI (/manage_plugin_page) & toggle EventAuditLog
+    // 8. Verify removed plugin management route returns 404
     let res = app
         .clone()
         .oneshot(
@@ -264,29 +264,7 @@ async fn test_rest_api_tokens_and_plugins_end_to_end() {
         )
         .await
         .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let body = axum::body::to_bytes(res.into_body(), 1024 * 1024)
-        .await
-        .unwrap();
-    let html = String::from_utf8_lossy(&body);
-    assert!(html.contains("MantisCoreFormatting"));
-    assert!(html.contains("EventAuditLog"));
-
-    let res = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/manage_plugin_toggle/EventAuditLog")
-                .header("cookie", &cookie)
-                .header("content-type", "application/x-www-form-urlencoded")
-                .body(Body::from("enabled=0"))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    assert!(!db.is_plugin_enabled("EventAuditLog"));
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
 
     // 9. Delete issue via DELETE /api/rest/issues/:id and revoke token
     let res = app

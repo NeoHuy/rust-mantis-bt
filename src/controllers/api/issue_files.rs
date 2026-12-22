@@ -380,6 +380,17 @@ pub async fn rest_get_issue_file(
         }
     };
 
+    if meta.filesize < 0 || i64::try_from(bytes.len()).ok() != Some(meta.filesize) {
+        eprintln!(
+            "[rest] attachment #{} on issue #{} unavailable: expected {} bytes, read {} bytes",
+            file_id,
+            id,
+            meta.filesize,
+            bytes.len()
+        );
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Attachment unavailable");
+    }
+
     if !q
         .format
         .as_deref()

@@ -1329,13 +1329,24 @@ fn test_mcp_get_issue_enrichments_and_permissions() {
     assert_eq!(dev_json["custom_fields"][1]["value"], "Race condition");
 
     assert_eq!(dev_json["attachments"].as_array().unwrap().len(), 1);
-    assert_eq!(dev_json["attachments"][0]["id"], file_id);
-    assert_eq!(dev_json["attachments"][0]["filename"], "trace.log");
-    assert_eq!(dev_json["attachments"][0]["filesize"], 16);
-    assert_eq!(dev_json["attachments"][0]["file_type"], "text/plain");
-    assert!(dev_json["attachments"][0].get("content").is_none());
-    assert!(dev_json["attachments"][0].get("diskfile").is_none());
-    assert!(dev_json["attachments"][0].get("folder").is_none());
+    let att = &dev_json["attachments"][0];
+    let mut att_keys: Vec<&str> = att
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    att_keys.sort();
+    assert_eq!(att_keys, vec!["date_added", "download_url", "filename"]);
+    assert_eq!(att["filename"], "trace.log");
+    assert_eq!(
+        att["download_url"],
+        format!(
+            "{}/api/rest/issues/{issue_id}/files/{file_id}?format=raw",
+            db.base_url().trim_end_matches('/')
+        )
+    );
+    assert!(att["date_added"].is_i64());
 
     // Viewer sees public tag, public attachment, ONLY public relationship, and ONLY access_level_r<=10 CF
     let view_res = dispatch_tool_call(
@@ -2098,6 +2109,26 @@ fn test_mcp_attachment_metadata_tools_and_permissions() {
     let list_json: serde_json::Value = serde_json::from_str(&res.content[0].text).unwrap();
     let atts = list_json["attachments"].as_array().unwrap();
     assert_eq!(atts.len(), 1);
+    let full_meta_keys = vec![
+        "date_added",
+        "description",
+        "download_url",
+        "file_type",
+        "filename",
+        "filesize",
+        "id",
+        "issue_id",
+        "title",
+        "user_id",
+    ];
+    let mut list_keys: Vec<&str> = atts[0]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    list_keys.sort();
+    assert_eq!(list_keys, full_meta_keys);
     assert_eq!(atts[0]["id"], pub_file_id);
     assert_eq!(atts[0]["filename"], "screenshot.png");
     assert_eq!(atts[0]["filesize"], 4);
@@ -2114,6 +2145,14 @@ fn test_mcp_attachment_metadata_tools_and_permissions() {
     );
     assert!(!res.is_error);
     let meta_json: serde_json::Value = serde_json::from_str(&res.content[0].text).unwrap();
+    let mut meta_keys: Vec<&str> = meta_json
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    meta_keys.sort();
+    assert_eq!(meta_keys, full_meta_keys);
     assert_eq!(meta_json["id"], pub_file_id);
     assert_eq!(meta_json["issue_id"], pub_bug);
     assert_eq!(meta_json["filename"], "screenshot.png");
@@ -2276,11 +2315,25 @@ async fn test_mcp_get_issue_attachment_download_urls() {
     let issue_json: serde_json::Value = serde_json::from_str(&res.content[0].text).unwrap();
     let attachments = issue_json["attachments"].as_array().unwrap();
     assert_eq!(attachments.len(), 2);
+    for att in attachments {
+        let mut keys: Vec<&str> = att
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort();
+        assert_eq!(keys, vec!["date_added", "download_url", "filename"]);
+        assert!(att["date_added"].is_i64());
+    }
 
-    let db_att = attachments.iter().find(|a| a["id"] == db_file_id).unwrap();
+    let db_att = attachments
+        .iter()
+        .find(|a| a["filename"] == "db_image.png")
+        .unwrap();
     let disk_att = attachments
         .iter()
-        .find(|a| a["id"] == disk_file_id)
+        .find(|a| a["filename"] == "disk_dump.bin")
         .unwrap();
 
     let db_url = db_att["download_url"].as_str().unwrap();

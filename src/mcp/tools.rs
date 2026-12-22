@@ -78,7 +78,7 @@ pub fn all_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "get_issue".to_string(),
-            description: "Get complete details of a specific issue, including description, steps to reproduce, additional info, bugnotes, tags, relationships, custom fields, and attachments (each with a download_url; download with header 'Authorization: Bearer <API token>', using the same token as MCP).".to_string(),
+            description: "Get complete details of a specific issue, including description, steps to reproduce, additional info, bugnotes, tags, relationships, custom fields, and attachments (each with filename, download_url, and date_added; use list_issue_attachments for more details; download with header 'Authorization: Bearer <API token>', using the same token as MCP).".to_string(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -317,12 +317,25 @@ fn serialize_issue_summary(b: Bug) -> Value {
     })
 }
 
-fn serialize_attachment_meta(f: BugFile, base_url: &str) -> Value {
+fn attachment_download_url(f: &BugFile, base_url: &str) -> String {
     let base = base_url.trim().trim_end_matches('/');
-    let download_url = format!(
+    format!(
         "{base}/api/rest/issues/{}/files/{}?format=raw",
         f.bug_id, f.id
-    );
+    )
+}
+
+fn serialize_issue_attachment(f: BugFile, base_url: &str) -> Value {
+    let download_url = attachment_download_url(&f, base_url);
+    json!({
+        "filename": f.filename,
+        "download_url": download_url,
+        "date_added": f.date_added
+    })
+}
+
+fn serialize_attachment_meta(f: BugFile, base_url: &str) -> Value {
+    let download_url = attachment_download_url(&f, base_url);
     json!({
         "id": f.id,
         "issue_id": f.bug_id,
@@ -704,7 +717,7 @@ pub fn dispatch_tool_call(db: &Db, user: &User, name: &str, raw_args: Value) -> 
                 .list_bug_files(issue_id)
                 .unwrap_or_default()
                 .into_iter()
-                .map(|f| serialize_attachment_meta(f, base_url))
+                .map(|f| serialize_issue_attachment(f, base_url))
                 .collect();
 
             let data = json!({

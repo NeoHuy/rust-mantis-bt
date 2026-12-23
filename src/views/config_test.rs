@@ -68,11 +68,53 @@ fn test_render_config_report_masks_sensitive_keys_and_no_nested_forms() {
             value: "Hello <World>".to_string(),
         },
     ];
-    let html = render_config_report_page(&ctx, &configs, &[], &[], None, None, "", None, None).0;
+    let html =
+        render_config_report_page(&ctx, &configs, &[], &[], None, None, "", true, None, None).0;
     assert!(!html.contains("super-secret-token-value"));
     assert!(html.contains("Hello &lt;World&gt;"));
     assert_eq!(html.matches(r#"class="nav-tabs""#).count(), 1);
     assert_eq!(html.matches(r#"class="sub-nav-tabs""#).count(), 1);
+}
+
+#[tokio::test]
+async fn test_render_config_report_signup_toggle_states_and_i18n() {
+    let ctx = make_ctx(90);
+
+    // Enabled state (English)
+    let html_on =
+        render_config_report_page(&ctx, &[], &[], &[], None, None, "", true, None, None).0;
+    assert!(html_on.contains(r#"action="/adm_config_signup_toggle""#));
+    assert!(html_on.contains(r#"name="allow_signup""#));
+    assert!(html_on.contains(r#"id="allow_signup_toggle" name="allow_signup" value="1" checked"#));
+    assert!(html_on.contains("Allow account self-registration"));
+    assert!(html_on.contains(r#"<span class="badge badge-success">Enabled</span>"#));
+    assert!(!html_on.contains("<script>"));
+    assert!(!html_on.contains("onclick="));
+
+    // Disabled state (English)
+    let html_off =
+        render_config_report_page(&ctx, &[], &[], &[], None, None, "", false, None, None).0;
+    assert!(html_off.contains(r#"action="/adm_config_signup_toggle""#));
+    assert!(html_off.contains(r#"id="allow_signup_toggle" name="allow_signup" value="1">"#));
+    assert!(!html_off.contains(r#"id="allow_signup_toggle" name="allow_signup" value="1" checked"#));
+    assert!(html_off.contains(r#"<span class="badge badge-danger">Disabled</span>"#));
+
+    // Vietnamese locale rendering
+    let html_vi = crate::views::locale::LANGUAGE
+        .scope("vi", async {
+            render_config_report_page(&ctx, &[], &[], &[], None, None, "", true, None, None).0
+        })
+        .await;
+    assert!(html_vi.contains("Cho phép tự đăng ký tài khoản"));
+    assert!(html_vi.contains(r#"<span class="badge badge-success">Đã bật</span>"#));
+
+    let html_vi_off = crate::views::locale::LANGUAGE
+        .scope("vi", async {
+            render_config_report_page(&ctx, &[], &[], &[], None, None, "", false, None, None).0
+        })
+        .await;
+    assert!(html_vi_off.contains("Cho phép tự đăng ký tài khoản"));
+    assert!(html_vi_off.contains(r#"<span class="badge badge-danger">Đã tắt</span>"#));
 }
 
 #[test]

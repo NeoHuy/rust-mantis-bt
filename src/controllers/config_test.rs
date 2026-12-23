@@ -121,3 +121,124 @@ async fn test_config_routes_rbac_and_persistence() {
         .unwrap();
     assert_eq!(cfg.value, "42");
 }
+
+#[tokio::test]
+async fn test_adm_config_signup_toggle_rbac_csrf_and_persistence() {
+    let (db, admin_cookie, mgr_cookie, rep_cookie, _pid) = setup_test_db();
+    let app = crate::controllers::build_router(db.clone());
+
+    // Default: enabled (key absent)
+    assert!(db.is_signup_allowed());
+
+    // Manager (70) cannot toggle signup and DB remains unchanged
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/adm_config_signup_toggle")
+                .header("cookie", format!("MANTIS_STRING_COOKIE={}", mgr_cookie))
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(""))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    assert!(db.is_signup_allowed());
+    assert!(db.get_config("allow_signup", 0, 0).unwrap().is_none());
+
+    // Reporter (25) cannot toggle signup and DB remains unchanged
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/adm_config_signup_toggle")
+                .header("cookie", format!("MANTIS_STRING_COOKIE={}", rep_cookie))
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from("allow_signup=0"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    assert!(db.is_signup_allowed());
+
+    // Cross-site CSRF attempt is rejected even with admin cookie
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/adm_config_signup_toggle")
+                .header("host", "localhost:3000")
+                .header("origin", "https://evil.example")
+                .header("cookie", format!("MANTIS_STRING_COOKIE={}", admin_cookie))
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(""))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    assert!(db.is_signup_allowed());
+
+    // Admin disables signup (unchecked checkbox -> empty form body)
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/adm_config_signup_toggle")
+                .header("cookie", format!("MANTIS_STRING_COOKIE={}", admin_cookie))
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(""))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    assert!(!db.is_signup_allowed());
+    assert_eq!(
+        db.get_config("allow_signup", 0, 0).unwrap().as_deref(),
+        Some("0")
+    );
+
+    // Manager still cannot re-enable signup when disabled
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/adm_config_signup_toggle")
+                .header("cookie", format!("MANTIS_STRING_COOKIE={}", mgr_cookie))
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from("allow_signup=1"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    assert!(!db.is_signup_allowed());
+
+    // Admin re-enables signup
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/adm_config_signup_toggle")
+                .header("cookie", format!("MANTIS_STRING_COOKIE={}", admin_cookie))
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from("allow_signup=1"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    assert!(db.is_signup_allowed());
+    assert_eq!(
+        db.get_config("allow_signup", 0, 0).unwrap().as_deref(),
+        Some("1")
+    );
+}

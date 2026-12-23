@@ -873,6 +873,11 @@ pub fn tr(label: &str) -> &str {
         "Monitor Added" => "Đã thêm người theo dõi",
         "Monitor Removed" => "Đã xóa người theo dõi",
         "Optional status note" => "Ghi chú trạng thái (tùy chọn)",
+        "Account Self-Registration" => "Tự đăng ký tài khoản",
+        "Allow account self-registration" => "Cho phép tự đăng ký tài khoản",
+        "Controls public user registration on the login page (/signup_page and /signup). Changes take effect immediately without restarting the server. Administrators can still create accounts manually." => "Bật hoặc tắt đăng ký tài khoản công khai từ trang đăng nhập (/signup_page và /signup). Thay đổi có hiệu lực ngay lập tức không cần khởi động lại máy chủ. Quản trị viên vẫn có thể tạo tài khoản thủ công.",
+        "Account self-registration enabled." => "Đã bật tính năng tự đăng ký tài khoản.",
+        "Account self-registration disabled." => "Đã tắt tính năng tự đăng ký tài khoản.",
         _ => label,
     }
 }

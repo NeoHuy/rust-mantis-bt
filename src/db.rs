@@ -771,6 +771,17 @@ impl Db {
         }
     }
 
+    pub fn set_signup_allowed(&self, enabled: bool) -> rusqlite::Result<()> {
+        self.set_config_entry(
+            "allow_signup",
+            0,
+            0,
+            crate::models::ACCESS_ADMINISTRATOR,
+            crate::models::CONFIG_TYPE_INT,
+            if enabled { "1" } else { "0" },
+        )
+    }
+
     pub fn signup_user(
         &self,
         username: &str,

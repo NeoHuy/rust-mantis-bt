@@ -408,6 +408,7 @@ pub async fn adm_config_report(
         .unwrap_or_default();
     let projects = db.list_all_projects().unwrap_or_default();
     let users = db.list_users(None, true).unwrap_or_default();
+    let allow_signup = db.is_signup_allowed();
 
     crate::views::config::render_config_report_page(
         &ctx,
@@ -417,10 +418,42 @@ pub async fn adm_config_report(
         filter_project_id,
         filter_user_id,
         filter_config_id,
+        allow_signup,
         q.msg.as_deref(),
         q.err.as_deref(),
     )
     .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct AdmConfigSignupToggleForm {
+    pub allow_signup: Option<String>,
+}
+
+pub async fn adm_config_signup_toggle(
+    State(db): State<Db>,
+    ctx: AuthContext,
+    axum::Form(form): axum::Form<AdmConfigSignupToggleForm>,
+) -> Response {
+    if ctx.user.access_level < crate::models::ACCESS_ADMINISTRATOR {
+        return crate::views::render_access_denied_page(&ctx);
+    }
+
+    let enabled = crate::controllers::parse_bool(form.allow_signup.as_deref());
+    if let Err(e) = db.set_signup_allowed(enabled) {
+        return Redirect::to(&format!(
+            "/adm_config_report?err={}",
+            url_encode(&sanitize_error_message(&e.to_string()))
+        ))
+        .into_response();
+    }
+
+    let msg = if enabled {
+        "Account self-registration enabled."
+    } else {
+        "Account self-registration disabled."
+    };
+    Redirect::to(&format!("/adm_config_report?msg={}", url_encode(msg))).into_response()
 }
 
 #[derive(Deserialize)]
@@ -546,6 +579,7 @@ pub fn router() -> Router<Db> {
         .route("/manage_config_email", get(manage_config_email))
         .route("/manage_config_email_set", post(manage_config_email_set))
         .route("/adm_config_report", get(adm_config_report))
+        .route("/adm_config_signup_toggle", post(adm_config_signup_toggle))
         .route("/adm_config_set", post(adm_config_set))
         .route("/adm_config_delete", post(adm_config_delete))
 }

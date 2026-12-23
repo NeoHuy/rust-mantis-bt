@@ -53,7 +53,7 @@ fn render_flash(msg: Option<&str>, err: Option<&str>) -> String {
         if !m.trim().is_empty() {
             out.push_str(&format!(
                 r#"<div class="flash-message">{}</div>"#,
-                html_escape(m)
+                html_escape(crate::views::locale::tr(m))
             ));
         }
     }
@@ -61,7 +61,7 @@ fn render_flash(msg: Option<&str>, err: Option<&str>) -> String {
         if !e.trim().is_empty() {
             out.push_str(&format!(
                 r#"<div class="flash-error">{}</div>"#,
-                html_escape(e)
+                html_escape(crate::views::locale::tr(e))
             ));
         }
     }
@@ -581,11 +581,24 @@ pub fn render_config_report_page(
     filter_project_id: Option<i64>,
     filter_user_id: Option<i64>,
     filter_config_id: &str,
+    allow_signup: bool,
     msg: Option<&str>,
     err: Option<&str>,
 ) -> Html<String> {
     let subnav = render_config_subnav(ctx, "report");
     let flash = render_flash(msg, err);
+    let signup_checked = if allow_signup { " checked" } else { "" };
+    let signup_status_badge = if allow_signup {
+        format!(
+            r#"<span class="badge badge-success">{}</span>"#,
+            html_escape(crate::views::locale::tr("Enabled"))
+        )
+    } else {
+        format!(
+            r#"<span class="badge badge-danger">{}</span>"#,
+            html_escape(crate::views::locale::tr("Disabled"))
+        )
+    };
 
     let project_name_for = |pid: i64| -> String {
         if pid == 0 {
@@ -750,6 +763,26 @@ pub fn render_config_report_page(
         <div class="section-title"><i class="fa fa-cogs" aria-hidden="true"></i> {i18n_configuration_report}</div>
         <div class="widget-box widget-color-blue2">
             <div class="widget-header">
+                <h4 class="widget-title"><i class="fa fa-user-plus" aria-hidden="true"></i> {i18n_account_self_registration} {signup_status_badge}</h4>
+            </div>
+            <div class="widget-body">
+                <form method="POST" action="/adm_config_signup_toggle" class="flex flex-wrap gap-3 items-center justify-between">
+                    <div>
+                        <label for="allow_signup_toggle" class="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
+                            <input type="checkbox" id="allow_signup_toggle" name="allow_signup" value="1"{signup_checked}>
+                            <span>{i18n_allow_account_self_registration}</span>
+                        </label>
+                        <p class="text-xs text-gray-600 mt-1">{i18n_signup_toggle_help}</p>
+                    </div>
+                    <div>
+                        <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-save" aria-hidden="true"></i> {i18n_save}</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <div class="widget-box widget-color-blue2 mt-4">
+            <div class="widget-header">
                 <h4 class="widget-title"><i class="fa fa-filter" aria-hidden="true"></i> {i18n_filter_configuration_entries}</h4>
             </div>
             <div class="widget-body">
@@ -848,6 +881,15 @@ pub fn render_config_report_page(
         project_set_opts,
         user_set_opts,
         i18n_configuration_report = crate::views::locale::tr("Configuration Report"),
+        i18n_account_self_registration = crate::views::locale::tr("Account Self-Registration"),
+        i18n_allow_account_self_registration =
+            crate::views::locale::tr("Allow account self-registration"),
+        i18n_signup_toggle_help = crate::views::locale::tr(
+            "Controls public user registration on the login page (/signup_page and /signup). Changes take effect immediately without restarting the server. Administrators can still create accounts manually."
+        ),
+        i18n_save = crate::views::locale::tr("Save"),
+        signup_status_badge = signup_status_badge,
+        signup_checked = signup_checked,
         i18n_filter_configuration_entries =
             crate::views::locale::tr("Filter Configuration Entries"),
         i18n_config_option = crate::views::locale::tr("Config Option"),

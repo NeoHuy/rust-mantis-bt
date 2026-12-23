@@ -1351,7 +1351,8 @@ fn test_signup_user_success_and_validations() {
 #[test]
 fn test_is_signup_allowed_default_and_override() {
     let db = Db::open_in_memory().unwrap();
-    // Default should be allowed
+    // Default should be allowed when key is missing
+    assert!(db.get_config("allow_signup", 0, 0).unwrap().is_none());
     assert!(db.is_signup_allowed());
 
     // Explicitly disable signup
@@ -1361,6 +1362,47 @@ fn test_is_signup_allowed_default_and_override() {
     // Re-enable
     db.set_config("allow_signup", 0, 0, "1").unwrap();
     assert!(db.is_signup_allowed());
+}
+
+#[test]
+fn test_set_signup_allowed_and_preserve_existing_values() {
+    let db = Db::open_in_memory().unwrap();
+
+    // Missing config keeps default = true without inserting a row
+    assert!(db.get_config("allow_signup", 0, 0).unwrap().is_none());
+    assert!(db.is_signup_allowed());
+
+    // Existing legacy/string falsy values are preserved and respected
+    for falsy in ["false", "FALSE", "0", "off", "no"] {
+        db.set_config("allow_signup", 0, 0, falsy).unwrap();
+        assert!(
+            !db.is_signup_allowed(),
+            "expected '{}' to disable signup",
+            falsy
+        );
+    }
+
+    // set_signup_allowed(true) writes global (0, 0) integer config = "1"
+    db.set_signup_allowed(true).unwrap();
+    assert!(db.is_signup_allowed());
+    let cfg = db
+        .get_effective_config("allow_signup", 0, 0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(cfg.project_id, 0);
+    assert_eq!(cfg.user_id, 0);
+    assert_eq!(cfg.access_reqd, crate::models::ACCESS_ADMINISTRATOR);
+    assert_eq!(cfg.config_type, crate::models::CONFIG_TYPE_INT);
+    assert_eq!(cfg.value, "1");
+
+    // set_signup_allowed(false) writes global (0, 0) integer config = "0"
+    db.set_signup_allowed(false).unwrap();
+    assert!(!db.is_signup_allowed());
+    let cfg = db
+        .get_effective_config("allow_signup", 0, 0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(cfg.value, "0");
 }
 
 #[test]

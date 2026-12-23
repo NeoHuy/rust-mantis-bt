@@ -155,7 +155,7 @@ Once connected, your AI assistant will automatically discover the following 19 t
 | **`list_projects`** | Lists all projects accessible to the user. | None | Viewer (10+) |
 | **`get_project_metadata`**| Returns project categories and version definitions. | `project_id` | Viewer (10+) |
 | **`search_issues`** | Search/filter issues by project, status, keyword, handler. | `project_id`, `search`, `status`, `limit`, `page` | Viewer (10+) |
-| **`get_issue`** | Retrieve notes, tags, visible relationships, readable custom fields and attachment metadata. | `issue_id` | Viewer (10+); Dev (55+) for private bugs |
+| **`get_issue`** | Retrieve notes, tags, visible relationships, readable custom fields and attachments (`filename`, `download_url`, `date_added`; use `list_issue_attachments` for more details; download with header `Authorization: Bearer <API token>`, using the same token as MCP). | `issue_id` | Viewer (10+); Dev (55+) for private bugs |
 | **`create_issue`** | Report a new issue. Auto-assigns `reporter_id = user.id`. | `project_id`, `category_id`, `summary`, `description` | Reporter (25+) |
 | **`update_issue`** | Update status, handler, priority, severity, or summary. | `issue_id`, `status`, `handler_id`, `priority` | Updater (40+) / Dev (55+) / Mgr (70+) |
 | **`add_issue_note`** | Add a comment/bugnote. Auto-records user as author. | `issue_id`, `text`, `view_state`, `time_tracking` | Reporter (25+) |
@@ -168,8 +168,8 @@ Once connected, your AI assistant will automatically discover the following 19 t
 | **`run_filter`** | Execute a saved search. | `filter_id` | Filter and issue visibility rules |
 | **`save_filter`** | Save a search. | `name`, `project_id`, `is_public` | Reporter, Manager for public filters |
 | **`delete_filter`** | Delete a saved search. | `filter_id` | Owner or authorized administrator |
-| **`list_issue_attachments`** | List attachment metadata. | `issue_id` | Issue visibility rules |
-| **`get_attachment_metadata`** | Inspect an attachment without downloading it. | `attachment_id` | Issue visibility rules |
+| **`list_issue_attachments`** | List attachment metadata including `download_url`. | `issue_id` | Issue visibility rules |
+| **`get_attachment_metadata`** | Inspect attachment metadata including `download_url` without downloading it. | `attachment_id` | Issue visibility rules |
 
 ---
 

@@ -78,7 +78,7 @@ pub fn all_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "get_issue".to_string(),
-            description: "Get complete details of a specific issue, including description, steps to reproduce, additional info, bugnotes, tags, relationships, custom fields, and attachments.".to_string(),
+            description: "Get complete details of a specific issue, including description, steps to reproduce, additional info, bugnotes, tags, relationships, custom fields, and attachments (each with filename, download_url, and date_added; use list_issue_attachments for more details; download with header 'Authorization: Bearer <API token>', using the same token as MCP).".to_string(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -276,7 +276,7 @@ pub fn all_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "list_issue_attachments".to_string(),
-            description: "List attachment metadata (ID, filename, size, MIME type, title, description, upload date, uploader ID) for an issue.".to_string(),
+            description: "List attachment metadata (ID, filename, size, MIME type, title, description, upload date, uploader ID, and download_url) for an issue. Download download_url with header 'Authorization: Bearer <API token>' (same token used for MCP).".to_string(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -288,7 +288,7 @@ pub fn all_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "get_attachment_metadata".to_string(),
-            description: "Get metadata for a specific issue attachment by attachment_id (filename, size, MIME type, title, description, upload date, uploader ID).".to_string(),
+            description: "Get metadata for a specific issue attachment by attachment_id (filename, size, MIME type, title, description, upload date, uploader ID, and download_url). Download download_url with header 'Authorization: Bearer <API token>' (same token used for MCP).".to_string(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -317,7 +317,25 @@ fn serialize_issue_summary(b: Bug) -> Value {
     })
 }
 
-fn serialize_attachment_meta(f: BugFile) -> Value {
+fn attachment_download_url(f: &BugFile, base_url: &str) -> String {
+    let base = base_url.trim().trim_end_matches('/');
+    format!(
+        "{base}/api/rest/issues/{}/files/{}?format=raw",
+        f.bug_id, f.id
+    )
+}
+
+fn serialize_issue_attachment(f: BugFile, base_url: &str) -> Value {
+    let download_url = attachment_download_url(&f, base_url);
+    json!({
+        "filename": f.filename,
+        "download_url": download_url,
+        "date_added": f.date_added
+    })
+}
+
+fn serialize_attachment_meta(f: BugFile, base_url: &str) -> Value {
+    let download_url = attachment_download_url(&f, base_url);
     json!({
         "id": f.id,
         "issue_id": f.bug_id,
@@ -327,7 +345,8 @@ fn serialize_attachment_meta(f: BugFile) -> Value {
         "title": f.title,
         "description": f.description,
         "date_added": f.date_added,
-        "user_id": f.user_id
+        "user_id": f.user_id,
+        "download_url": download_url
     })
 }
 
@@ -693,11 +712,12 @@ pub fn dispatch_tool_call(db: &Db, user: &User, name: &str, raw_args: Value) -> 
                 })
                 .collect();
 
+            let base_url = db.base_url();
             let attachments_json: Vec<Value> = db
                 .list_bug_files(issue_id)
                 .unwrap_or_default()
                 .into_iter()
-                .map(serialize_attachment_meta)
+                .map(|f| serialize_issue_attachment(f, base_url))
                 .collect();
 
             let data = json!({
@@ -1733,7 +1753,11 @@ pub fn dispatch_tool_call(db: &Db, user: &User, name: &str, raw_args: Value) -> 
                     return CallToolResult::error(msg);
                 }
             };
-            let out: Vec<Value> = files.into_iter().map(serialize_attachment_meta).collect();
+            let base_url = db.base_url();
+            let out: Vec<Value> = files
+                .into_iter()
+                .map(|f| serialize_attachment_meta(f, base_url))
+                .collect();
             CallToolResult::ok_json(&json!({
                 "issue_id": issue_id,
                 "attachments": out
@@ -1764,9 +1788,45 @@ pub fn dispatch_tool_call(db: &Db, user: &User, name: &str, raw_args: Value) -> 
                 Err(err_res) => return err_res,
             }
 
-            CallToolResult::ok_json(&serialize_attachment_meta(file))
+            CallToolResult::ok_json(&serialize_attachment_meta(file, db.base_url()))
         }
 
         _ => CallToolResult::error(format!("Unknown tool: {}", name)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serialize_attachment_meta_trims_trailing_slash_in_download_url() {
+        let file = BugFile {
+            id: 42,
+            bug_id: 7,
+            title: String::new(),
+            description: String::new(),
+            diskfile: "secret_disk_name".to_string(),
+            filename: "log.txt".to_string(),
+            folder: "/tmp/uploads".to_string(),
+            filesize: 128,
+            file_type: "text/plain".to_string(),
+            date_added: 1_700_000_000,
+            user_id: 3,
+        };
+
+        let meta = serialize_attachment_meta(file.clone(), "https://mantis.example.com/");
+        assert_eq!(
+            meta["download_url"],
+            "https://mantis.example.com/api/rest/issues/7/files/42?format=raw"
+        );
+        assert!(meta.get("diskfile").is_none());
+        assert!(meta.get("folder").is_none());
+
+        let meta_multi = serialize_attachment_meta(file, "https://mantis.example.com///");
+        assert_eq!(
+            meta_multi["download_url"],
+            "https://mantis.example.com/api/rest/issues/7/files/42?format=raw"
+        );
     }
 }

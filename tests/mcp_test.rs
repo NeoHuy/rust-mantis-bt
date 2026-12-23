@@ -1329,13 +1329,24 @@ fn test_mcp_get_issue_enrichments_and_permissions() {
     assert_eq!(dev_json["custom_fields"][1]["value"], "Race condition");
 
     assert_eq!(dev_json["attachments"].as_array().unwrap().len(), 1);
-    assert_eq!(dev_json["attachments"][0]["id"], file_id);
-    assert_eq!(dev_json["attachments"][0]["filename"], "trace.log");
-    assert_eq!(dev_json["attachments"][0]["filesize"], 16);
-    assert_eq!(dev_json["attachments"][0]["file_type"], "text/plain");
-    assert!(dev_json["attachments"][0].get("content").is_none());
-    assert!(dev_json["attachments"][0].get("diskfile").is_none());
-    assert!(dev_json["attachments"][0].get("folder").is_none());
+    let att = &dev_json["attachments"][0];
+    let mut att_keys: Vec<&str> = att
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    att_keys.sort();
+    assert_eq!(att_keys, vec!["date_added", "download_url", "filename"]);
+    assert_eq!(att["filename"], "trace.log");
+    assert_eq!(
+        att["download_url"],
+        format!(
+            "{}/api/rest/issues/{issue_id}/files/{file_id}?format=raw",
+            db.base_url().trim_end_matches('/')
+        )
+    );
+    assert!(att["date_added"].is_i64());
 
     // Viewer sees public tag, public attachment, ONLY public relationship, and ONLY access_level_r<=10 CF
     let view_res = dispatch_tool_call(
@@ -2083,6 +2094,10 @@ fn test_mcp_attachment_metadata_tools_and_permissions() {
         )
         .unwrap();
 
+    let base_url = db.base_url().trim_end_matches('/');
+    let expected_pub_url =
+        format!("{base_url}/api/rest/issues/{pub_bug}/files/{pub_file_id}?format=raw");
+
     // Viewer can list & inspect attachment metadata on public issue
     let res = dispatch_tool_call(
         &db,
@@ -2094,10 +2109,31 @@ fn test_mcp_attachment_metadata_tools_and_permissions() {
     let list_json: serde_json::Value = serde_json::from_str(&res.content[0].text).unwrap();
     let atts = list_json["attachments"].as_array().unwrap();
     assert_eq!(atts.len(), 1);
+    let full_meta_keys = vec![
+        "date_added",
+        "description",
+        "download_url",
+        "file_type",
+        "filename",
+        "filesize",
+        "id",
+        "issue_id",
+        "title",
+        "user_id",
+    ];
+    let mut list_keys: Vec<&str> = atts[0]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    list_keys.sort();
+    assert_eq!(list_keys, full_meta_keys);
     assert_eq!(atts[0]["id"], pub_file_id);
     assert_eq!(atts[0]["filename"], "screenshot.png");
     assert_eq!(atts[0]["filesize"], 4);
     assert_eq!(atts[0]["file_type"], "image/png");
+    assert_eq!(atts[0]["download_url"], expected_pub_url);
     assert!(atts[0].get("content").is_none());
     assert!(atts[0].get("diskfile").is_none());
 
@@ -2109,9 +2145,18 @@ fn test_mcp_attachment_metadata_tools_and_permissions() {
     );
     assert!(!res.is_error);
     let meta_json: serde_json::Value = serde_json::from_str(&res.content[0].text).unwrap();
+    let mut meta_keys: Vec<&str> = meta_json
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    meta_keys.sort();
+    assert_eq!(meta_keys, full_meta_keys);
     assert_eq!(meta_json["id"], pub_file_id);
     assert_eq!(meta_json["issue_id"], pub_bug);
     assert_eq!(meta_json["filename"], "screenshot.png");
+    assert_eq!(meta_json["download_url"], expected_pub_url);
 
     // Viewer gets uniform "not found" on private issue's attachments (prevents ID probing)
     let hidden_list_res = dispatch_tool_call(
@@ -2182,4 +2227,236 @@ fn test_mcp_attachment_metadata_tools_and_permissions() {
     let res = dispatch_tool_call(&db, &dev_user, "list_tags", json!(["not", "an", "object"]));
     assert!(res.is_error);
     assert!(res.content[0].text.contains("must be a JSON object"));
+}
+
+#[tokio::test]
+async fn test_mcp_get_issue_attachment_download_urls() {
+    use rust_mantis_bt::mcp::tools::dispatch_tool_call;
+    use serde_json::json;
+
+    struct TempDirGuard(std::path::PathBuf);
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let db = Db::open_in_memory().unwrap();
+    let dev_id = db
+        .create_user("dl_dev", "Dev", "dldev@a.com", "pw", 55, true, false)
+        .unwrap();
+    let rep_id = db
+        .create_user("dl_rep", "Rep", "dlrep@a.com", "pw", 25, true, false)
+        .unwrap();
+    let dev_user = db.get_user_by_id(dev_id).unwrap().unwrap();
+    let rep_user = db.get_user_by_id(rep_id).unwrap().unwrap();
+
+    let (_, dev_token) = db.create_api_token(dev_id, "Dev MCP Token").unwrap();
+    let (_, rep_token) = db.create_api_token(rep_id, "Rep MCP Token").unwrap();
+
+    let proj_id = db.create_project("DownloadProj", 10, 10, "", true).unwrap();
+    let cat_id = db.add_category(proj_id, "General", 0).unwrap();
+
+    let pub_bug = db
+        .create_bug(
+            proj_id, dev_id, cat_id, "Pub bug", "Desc", "", "", 30, 50, 10, "", "", "", "", 10,
+        )
+        .unwrap();
+    let priv_bug = db
+        .create_bug(
+            proj_id, dev_id, cat_id, "Priv bug", "Desc", "", "", 30, 50, 10, "", "", "", "", 50,
+        )
+        .unwrap();
+
+    let db_bytes = b"\x89PNG\r\n\x1a\n\x00\xffdb-attachment-bytes".to_vec();
+    let db_file_id = db
+        .add_bug_file(
+            pub_bug,
+            dev_id,
+            "db_image.png",
+            "image/png",
+            db_bytes.clone(),
+            "",
+        )
+        .unwrap();
+
+    let disk_dir =
+        TempDirGuard(std::env::temp_dir().join(format!("mantis_mcp_dl_{}", rand::random::<u64>())));
+    let disk_bytes = b"disk-attachment-\x00\xfe\xff-payload\nline2".to_vec();
+    let disk_file_id = db
+        .add_bug_file(
+            pub_bug,
+            dev_id,
+            "disk_dump.bin",
+            "application/octet-stream",
+            disk_bytes.clone(),
+            disk_dir.0.to_str().unwrap(),
+        )
+        .unwrap();
+
+    let priv_bytes = b"top-secret-file".to_vec();
+    let priv_file_id = db
+        .add_bug_file(
+            priv_bug,
+            dev_id,
+            "secret.txt",
+            "text/plain",
+            priv_bytes.clone(),
+            "",
+        )
+        .unwrap();
+
+    let app = build_router(db.clone());
+    let base_url = db.base_url().trim_end_matches('/');
+
+    // 1. Authorized user gets download_url for both DB and disk attachments from get_issue
+    let res = dispatch_tool_call(&db, &rep_user, "get_issue", json!({ "issue_id": pub_bug }));
+    assert!(!res.is_error);
+    let issue_json: serde_json::Value = serde_json::from_str(&res.content[0].text).unwrap();
+    let attachments = issue_json["attachments"].as_array().unwrap();
+    assert_eq!(attachments.len(), 2);
+    for att in attachments {
+        let mut keys: Vec<&str> = att
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort();
+        assert_eq!(keys, vec!["date_added", "download_url", "filename"]);
+        assert!(att["date_added"].is_i64());
+    }
+
+    let db_att = attachments
+        .iter()
+        .find(|a| a["filename"] == "db_image.png")
+        .unwrap();
+    let disk_att = attachments
+        .iter()
+        .find(|a| a["filename"] == "disk_dump.bin")
+        .unwrap();
+
+    let db_url = db_att["download_url"].as_str().unwrap();
+    let disk_url = disk_att["download_url"].as_str().unwrap();
+    assert_eq!(
+        db_url,
+        format!("{base_url}/api/rest/issues/{pub_bug}/files/{db_file_id}?format=raw")
+    );
+    assert_eq!(
+        disk_url,
+        format!("{base_url}/api/rest/issues/{pub_bug}/files/{disk_file_id}?format=raw")
+    );
+    assert!(!db_url.contains(&rep_token));
+    assert!(!disk_url.contains(&rep_token));
+
+    // Download DB-stored file through router with Bearer token
+    let db_path = db_url.strip_prefix(base_url).unwrap();
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(db_path)
+                .header("authorization", format!("Bearer {rep_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let fetched_db = axum::body::to_bytes(resp.into_body(), 1024 * 64)
+        .await
+        .unwrap();
+    assert_eq!(fetched_db.as_ref(), db_bytes.as_slice());
+
+    // Download disk-stored file through router with Bearer token
+    let disk_path = disk_url.strip_prefix(base_url).unwrap();
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(disk_path)
+                .header("authorization", format!("Bearer {rep_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let fetched_disk = axum::body::to_bytes(resp.into_body(), 1024 * 64)
+        .await
+        .unwrap();
+    assert_eq!(fetched_disk.as_ref(), disk_bytes.as_slice());
+
+    // 2. Request without Bearer token returns 401 Unauthorized
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(db_path)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    // 3. User without view permission cannot get link from get_issue and cannot download file
+    let denied_issue =
+        dispatch_tool_call(&db, &rep_user, "get_issue", json!({ "issue_id": priv_bug }));
+    assert!(denied_issue.is_error);
+    assert_eq!(
+        denied_issue.content[0].text,
+        format!("Issue #{priv_bug} not found")
+    );
+
+    // Developer can get the private issue's download_url and download the file
+    let priv_issue_res =
+        dispatch_tool_call(&db, &dev_user, "get_issue", json!({ "issue_id": priv_bug }));
+    assert!(!priv_issue_res.is_error);
+    let priv_issue_json: serde_json::Value =
+        serde_json::from_str(&priv_issue_res.content[0].text).unwrap();
+    let priv_url = priv_issue_json["attachments"][0]["download_url"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        priv_url,
+        format!("{base_url}/api/rest/issues/{priv_bug}/files/{priv_file_id}?format=raw")
+    );
+    let priv_path = priv_url.strip_prefix(base_url).unwrap();
+
+    let dev_dl = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(priv_path)
+                .header("authorization", format!("Bearer {dev_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(dev_dl.status(), StatusCode::OK);
+    let fetched_priv = axum::body::to_bytes(dev_dl.into_body(), 1024 * 64)
+        .await
+        .unwrap();
+    assert_eq!(fetched_priv.as_ref(), priv_bytes.as_slice());
+
+    // Unauthorized user attempting to download the private attachment URL directly is rejected
+    let rep_dl = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(priv_path)
+                .header("authorization", format!("Bearer {rep_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rep_dl.status(), StatusCode::FORBIDDEN);
 }

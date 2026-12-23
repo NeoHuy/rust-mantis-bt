@@ -1509,3 +1509,151 @@ async fn php_client_creates_issue_with_inline_file_and_reads_base64() {
         assert!(project["custom_fields"].is_array());
     }
 }
+
+#[tokio::test]
+async fn test_rest_get_issue_file_missing_disk_file_and_empty_file() {
+    struct TempDirGuard(std::path::PathBuf);
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let db = Db::open_in_memory().unwrap();
+    let u = setup_users(&db);
+    let proj_id = db
+        .create_project("DiskErrProj", 10, 10, "Disk attachment test", true)
+        .unwrap();
+    let cat_id = db.add_category(proj_id, "General", 0).unwrap();
+    let bug_id = db
+        .create_bug(
+            proj_id, u.dev_id, cat_id, "Disk bug", "Desc", "", "", 30, 50, 10, "", "", "", "", 10,
+        )
+        .unwrap();
+
+    let dir_guard = TempDirGuard(
+        std::env::temp_dir().join(format!("mantis_rest_missing_{}", rand::random::<u64>())),
+    );
+    let dir_str = dir_guard.0.to_str().unwrap().to_string();
+
+    // 1. Intact disk file
+    let original_bytes = b"\x89PNG\r\n\x1a\nintact-disk-payload".to_vec();
+    let disk_file_id = db
+        .add_bug_file(
+            bug_id,
+            u.dev_id,
+            "intact.png",
+            "image/png",
+            original_bytes.clone(),
+            &dir_str,
+        )
+        .unwrap();
+    let disk_meta = db.get_bug_file_meta(disk_file_id).unwrap().unwrap();
+
+    // 2. Truly empty files (filesize == 0): both DB-stored and disk-stored
+    let empty_db_file_id = db
+        .add_bug_file(bug_id, u.dev_id, "empty_db.txt", "text/plain", vec![], "")
+        .unwrap();
+    let empty_disk_file_id = db
+        .add_bug_file(
+            bug_id,
+            u.dev_id,
+            "empty_disk.txt",
+            "text/plain",
+            vec![],
+            &dir_str,
+        )
+        .unwrap();
+
+    let app = build_router(db.clone());
+
+    // Intact file returns exact original bytes in raw mode and JSON/base64 mode
+    let res = send_json(
+        &app,
+        "GET",
+        &format!("/api/rest/issues/{bug_id}/files/{disk_file_id}?format=raw"),
+        &u.viewer_tok,
+        None,
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let raw = axum::body::to_bytes(res.into_body(), 1024 * 64)
+        .await
+        .unwrap();
+    assert_eq!(raw.as_ref(), original_bytes.as_slice());
+
+    let res = send_json(
+        &app,
+        "GET",
+        &format!("/api/rest/issues/{bug_id}/files/{disk_file_id}"),
+        &u.viewer_tok,
+        None,
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let dl_json = body_json(res).await;
+    assert_eq!(
+        dl_json["files"][0]["content"],
+        encode_base64(&original_bytes)
+    );
+
+    // Truly empty files (filesize == 0) still return 200 in both raw and JSON/base64 modes
+    for file_id in [empty_db_file_id, empty_disk_file_id] {
+        let res = send_json(
+            &app,
+            "GET",
+            &format!("/api/rest/issues/{bug_id}/files/{file_id}?format=raw"),
+            &u.viewer_tok,
+            None,
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::OK);
+        let raw = axum::body::to_bytes(res.into_body(), 1024 * 64)
+            .await
+            .unwrap();
+        assert!(raw.is_empty());
+
+        let res = send_json(
+            &app,
+            "GET",
+            &format!("/api/rest/issues/{bug_id}/files/{file_id}"),
+            &u.viewer_tok,
+            None,
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::OK);
+        let dl_json = body_json(res).await;
+        assert_eq!(dl_json["files"][0]["content"], "");
+        assert_eq!(dl_json["files"][0]["size"], 0);
+    }
+
+    // 3. Remove the disk file backing disk_file_id (metadata still has filesize > 0)
+    std::fs::remove_file(dir_guard.0.join(&disk_meta.diskfile)).unwrap();
+
+    // Missing disk file must return 500 JSON without leaking server filesystem paths
+    for uri in [
+        format!("/api/rest/issues/{bug_id}/files/{disk_file_id}?format=raw"),
+        format!("/api/rest/issues/{bug_id}/files/{disk_file_id}"),
+    ] {
+        let res = send_json(&app, "GET", &uri, &u.viewer_tok, None).await;
+        assert_eq!(
+            res.status(),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "expected 500 for missing disk file on {uri}"
+        );
+        let body_bytes = axum::body::to_bytes(res.into_body(), 1024 * 64)
+            .await
+            .unwrap();
+        let body_text = String::from_utf8_lossy(&body_bytes);
+        assert!(
+            !body_text.contains(&dir_str),
+            "response must not leak upload dir path: {body_text}"
+        );
+        assert!(
+            !body_text.contains(&disk_meta.diskfile),
+            "response must not leak diskfile name: {body_text}"
+        );
+        let err_json: Value = serde_json::from_slice(&body_bytes).unwrap();
+        assert_eq!(err_json["message"], "Attachment unavailable");
+    }
+}

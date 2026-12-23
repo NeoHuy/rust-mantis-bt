@@ -435,3 +435,95 @@ impl BugRevision {
         self.revision_type().map(|t| t.label()).unwrap_or("Unknown")
     }
 }
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ParsedUserRef {
+    pub id: i64,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ParsedCategoryRef {
+    pub id: i64,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct XmlChildren {
+    pub due_date: i64,
+    pub notes: Vec<XmlNote>,
+    pub fields: Vec<XmlField>,
+    pub attachments: Vec<XmlAttachment>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct XmlNote {
+    pub author: ParsedUserRef,
+    pub text: String,
+    pub visibility: i32,
+    pub submitted: i64,
+    pub modified: i64,
+    pub kind: i32,
+    pub attr: String,
+    pub minutes: i32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct XmlAttachment {
+    pub filename: String,
+    pub title: String,
+    pub mime: String,
+    pub added: i64,
+    pub data: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct XmlField {
+    pub id: i64,
+    pub name: String,
+    pub kind: i32,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PreparedImportIssue {
+    pub parsed: ParsedXmlIssue,
+    pub project_id: i64,
+    pub reporter_id: i64,
+    pub handler_id: Option<i64>,
+    pub category_id: i64,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ParsedXmlIssue {
+    pub omitted: Vec<&'static str>,
+    pub source_id: i64,
+    pub project_id_attr: Option<i64>,
+    pub reporter: ParsedUserRef,
+    pub handler: Option<ParsedUserRef>,
+    pub category: Option<ParsedCategoryRef>,
+    pub duplicate_id: i64,
+    pub date_submitted: i64,
+    pub last_updated: i64,
+    pub children: XmlChildren,
+    pub summary: String,
+    pub description: String,
+    pub additional_information: String,
+    pub steps_to_reproduce: String,
+    pub project_raw: String,
+    pub os: String,
+    pub os_build: String,
+    pub platform: String,
+    pub version: String,
+    pub fixed_in_version: String,
+    pub target_version: String,
+    pub build: String,
+    pub priority: i32,
+    pub severity: i32,
+    pub reproducibility: i32,
+    pub status: i32,
+    pub resolution: i32,
+    pub view_state: i32,
+    pub sticky: i32,
+}

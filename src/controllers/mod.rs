@@ -2,12 +2,17 @@ pub mod api;
 pub mod auth;
 pub mod bugs;
 pub mod columns;
+pub mod config;
 pub mod custom_fields;
 pub mod filters;
+pub mod issue_xml;
 pub mod jira;
 pub mod manage;
 pub mod planning;
+pub mod prefs;
+pub mod proj_doc;
 pub mod projects;
+pub mod rest_resources;
 pub mod rss;
 pub mod tags;
 pub mod users;
@@ -324,9 +329,125 @@ pub async fn csrf_protection_middleware(
     next.run(request).await
 }
 
+pub async fn admin_reauth_middleware(
+    axum::extract::State(db): axum::extract::State<Db>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let path = request.uri().path();
+    let is_admin_path = path.starts_with("/manage_") || path.starts_with("/adm_");
+    if is_admin_path && crate::auth::is_admin_reauth_enabled(&db) {
+        let cookies = crate::auth::parse_cookies(request.headers());
+        if let Some(cookie_str) = cookies
+            .get("MANTIS_STRING_COOKIE")
+            .filter(|s| !s.is_empty())
+        {
+            if let Ok(Some(user)) = db.get_user_by_cookie(cookie_str) {
+                if user.enabled == 1 && !crate::auth::is_session_expired(&user) {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs() as i64;
+                    let last_reauth = db.get_user_reauth_at(user.id).unwrap_or(0);
+                    if now.saturating_sub(last_reauth) > 300 {
+                        if request.method() != axum::http::Method::GET
+                            && request.method() != axum::http::Method::HEAD
+                        {
+                            return (
+                                axum::http::StatusCode::FORBIDDEN,
+                                "Administrative re-authentication required. Please reload the page to re-authenticate.",
+                            )
+                                .into_response();
+                        }
+                        let return_target = request
+                            .uri()
+                            .path_and_query()
+                            .map(|pq| pq.as_str())
+                            .unwrap_or(path);
+                        let redirect_url =
+                            format!("/login_reauth_page?return={}", url_encode(return_target));
+                        return Redirect::to(&redirect_url).into_response();
+                    }
+                }
+            }
+        }
+    }
+    next.run(request).await
+}
+
+pub async fn maintenance_mode_middleware(
+    axum::extract::State(db): axum::extract::State<Db>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    if !db.is_maintenance_mode_enabled() {
+        return next.run(request).await;
+    }
+
+    let path = request.uri().path().to_string();
+    let is_allowed_path = path == "/login"
+        || path == "/login_page"
+        || path == "/logout"
+        || path == "/favicon.ico"
+        || path.starts_with("/assets/")
+        || path.starts_with("/fonts/")
+        || path.starts_with("/images/");
+
+    if is_allowed_path {
+        return next.run(request).await;
+    }
+
+    let cookies = crate::auth::parse_cookies(request.headers());
+    let is_cookie_admin = cookies
+        .get("MANTIS_STRING_COOKIE")
+        .filter(|s| !s.is_empty())
+        .and_then(|c| db.get_user_by_cookie(c).ok().flatten())
+        .map(|u| {
+            u.enabled == 1
+                && u.access_level >= crate::models::ACCESS_ADMINISTRATOR
+                && !crate::auth::is_session_expired(&u)
+        })
+        .unwrap_or(false);
+
+    let is_bearer_admin = !is_cookie_admin
+        && request
+            .headers()
+            .get(axum::http::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .map(crate::auth::extract_bearer_token)
+            .filter(|t| !t.is_empty())
+            .and_then(|token| db.authenticate_api_token(token).ok().flatten())
+            .map(|u| u.enabled == 1 && u.access_level >= crate::models::ACCESS_ADMINISTRATOR)
+            .unwrap_or(false);
+
+    if is_cookie_admin || is_bearer_admin {
+        return next.run(request).await;
+    }
+
+    let msg = db.get_maintenance_message();
+    if path.starts_with("/api/rest/") || path == "/mcp" || path.starts_with("/mcp/") {
+        return (
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            axum::Json(serde_json::json!({ "error": msg })),
+        )
+            .into_response();
+    }
+
+    crate::views::render_maintenance_page(&msg)
+}
+
 pub fn router() -> Router<Db> {
     Router::new()
         .route("/", get(root_handler))
+        .route(
+            "/openapi.json",
+            get(|| async {
+                (
+                    [(axum::http::header::CONTENT_TYPE, "application/json")],
+                    include_str!("../../assets/openapi.json"),
+                )
+            }),
+        )
         .route("/favicon.ico", get(favicon_handler))
         .route("/images/mantis_logo.png", get(logo_handler))
         .route("/assets/tailwind.css", get(tailwind_css_handler))
@@ -354,18 +475,149 @@ pub fn router() -> Router<Db> {
         .merge(custom_fields::router())
         .merge(filters::router())
         .merge(columns::router())
+        .merge(config::router())
+        .merge(prefs::router())
+        .merge(proj_doc::router())
         .merge(planning::router())
         .merge(rss::router())
         .merge(api::router())
+        .merge(rest_resources::router())
+        .merge(issue_xml::router())
         .merge(jira::router())
+        .layer(axum::middleware::from_fn(conditional_rest_get))
+        .layer(axum::middleware::from_fn(web_locale))
         .layer(axum::middleware::from_fn(csrf_protection_middleware))
+}
+
+async fn web_locale(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use crate::views::locale::{preferred_language, LANGUAGE, ZONE};
+    use axum::http::header;
+    if req.uri().path().starts_with("/api/rest/") {
+        return next.run(req).await;
+    }
+    let lang = preferred_language(
+        req.headers()
+            .get(header::ACCEPT_LANGUAGE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default(),
+    );
+    let mut response = LANGUAGE
+        .scope(lang, ZONE.scope(std::cell::Cell::new(&[]), next.run(req)))
+        .await;
+    if response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("text/html"))
+    {
+        response.headers_mut().append(
+            header::VARY,
+            axum::http::HeaderValue::from_static("Accept-Language"),
+        );
+    }
+    response
+}
+
+fn etag_matches(value: &str, tag: &str) -> bool {
+    value.trim() == "*"
+        || value
+            .split(',')
+            .map(str::trim)
+            .any(|item| item.strip_prefix("W/").unwrap_or(item) == tag)
+}
+
+async fn conditional_rest_get(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::{
+        body::Body,
+        http::{header, Method, StatusCode},
+    };
+    use sha2::{Digest, Sha256};
+    if !req.uri().path().starts_with("/api/rest/")
+        || req.method() != Method::GET
+        || req.uri().path().contains("/files/")
+        || req.uri().path().ends_with("/xml")
+    {
+        return next.run(req).await;
+    }
+    let validators: Vec<_> = req
+        .headers()
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .cloned()
+        .collect();
+    // Authenticate and resolve project visibility before evaluating any validator.
+    let response = next.run(req).await;
+    let json = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("application/json"));
+    if response.status() != StatusCode::OK
+        || !json
+        || response.headers().contains_key(header::CONTENT_DISPOSITION)
+    {
+        return response;
+    }
+    // Never turn a streaming or large response into an unbounded allocation.
+    use axum::body::HttpBody;
+    const MAX_ETAG_BYTES: usize = 8 * 1024 * 1024;
+    if response
+        .body()
+        .size_hint()
+        .upper()
+        .is_none_or(|size| size > MAX_ETAG_BYTES as u64)
+    {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, MAX_ETAG_BYTES).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let tag = format!("\"{:x}\"", Sha256::digest(&bytes));
+    if let Ok(value) = tag.parse() {
+        parts.headers.insert(header::ETAG, value);
+    }
+    parts.headers.insert(
+        header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("private, no-cache"),
+    );
+    parts.headers.append(
+        header::VARY,
+        axum::http::HeaderValue::from_static("Authorization"),
+    );
+    let body = if validators
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .any(|v| etag_matches(v, &tag))
+    {
+        parts.status = StatusCode::NOT_MODIFIED;
+        parts.headers.remove(header::CONTENT_LENGTH);
+        Body::empty()
+    } else {
+        Body::from(bytes)
+    };
+    axum::response::Response::from_parts(parts, body)
 }
 
 pub fn build_router(db: Db) -> Router {
     let mcp_router = crate::mcp::router(db.clone(), crate::mcp::SessionManager::new());
     router()
-        .with_state(db)
+        .layer(axum::middleware::from_fn_with_state(
+            db.clone(),
+            admin_reauth_middleware,
+        ))
+        .with_state(db.clone())
         .merge(mcp_router)
+        .layer(axum::middleware::from_fn_with_state(
+            db,
+            maintenance_mode_middleware,
+        ))
         .layer(axum::middleware::from_fn(security_headers_middleware))
 }
 

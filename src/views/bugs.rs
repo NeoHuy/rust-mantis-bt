@@ -33,7 +33,7 @@ pub fn format_history_value(
         "status" => {
             if let Ok(code) = trimmed.parse::<i32>() {
                 if let Some(st) = BugStatus::from_i32(code) {
-                    return st.as_str().to_string();
+                    return crate::views::locale::tr(st.as_str()).to_string();
                 }
             }
             trimmed.to_string()
@@ -41,7 +41,7 @@ pub fn format_history_value(
         "resolution" => {
             if let Ok(code) = trimmed.parse::<i32>() {
                 if let Some(res) = BugResolution::from_i32(code) {
-                    return res.as_str().to_string();
+                    return crate::views::locale::tr(res.as_str()).to_string();
                 }
             }
             trimmed.to_string()
@@ -49,7 +49,7 @@ pub fn format_history_value(
         "priority" => {
             if let Ok(code) = trimmed.parse::<i32>() {
                 if let Some(pr) = BugPriority::from_i32(code) {
-                    return pr.as_str().to_string();
+                    return crate::views::locale::tr(pr.as_str()).to_string();
                 }
             }
             trimmed.to_string()
@@ -57,7 +57,7 @@ pub fn format_history_value(
         "severity" => {
             if let Ok(code) = trimmed.parse::<i32>() {
                 if let Some(sev) = BugSeverity::from_i32(code) {
-                    return sev.as_str().to_string();
+                    return crate::views::locale::tr(sev.as_str()).to_string();
                 }
             }
             trimmed.to_string()
@@ -65,7 +65,7 @@ pub fn format_history_value(
         "reproducibility" => {
             if let Ok(code) = trimmed.parse::<i32>() {
                 if let Some(rep) = BugReproducibility::from_i32(code) {
-                    return rep.as_str().to_string();
+                    return crate::views::locale::tr(rep.as_str()).to_string();
                 }
             }
             trimmed.to_string()
@@ -73,7 +73,7 @@ pub fn format_history_value(
         "view_state" => {
             if let Ok(code) = trimmed.parse::<i32>() {
                 if let Some(vs) = ViewState::from_i32(code) {
-                    return vs.as_str().to_string();
+                    return crate::views::locale::tr(vs.as_str()).to_string();
                 }
             }
             trimmed.to_string()
@@ -149,18 +149,20 @@ pub fn render_bug_history_html(
     categories_map: &HashMap<i64, String>,
 ) -> String {
     if history.is_empty() {
-        return "<p>No history entries.</p>".to_string();
+        return format!("<p>{}</p>", crate::views::locale::tr("No history entries."));
     }
-    let mut history_html = String::from(
-        r#"<table class="data-table"><thead><tr><th>Date Modified</th><th>Username</th><th>Field</th><th>Change</th></tr></thead><tbody>"#,
-    );
+    let mut history_html = String::from(if crate::views::locale::language() == "vi" {
+        r#"<table class="data-table"><thead><tr><th>Ngày sửa</th><th>Tên đăng nhập</th><th>Trường</th><th>Thay đổi</th></tr></thead><tbody>"#
+    } else {
+        r#"<table class="data-table"><thead><tr><th>Date Modified</th><th>Username</th><th>Field</th><th>Change</th></tr></thead><tbody>"#
+    });
     for h in history {
         let uname = users_map
             .get(&h.user_id)
             .cloned()
             .unwrap_or_else(|| format!("user#{}", h.user_id));
         let change_desc = if h.type_ == 1 && h.field_name.is_empty() {
-            "New Issue".to_string()
+            crate::views::locale::tr("New Issue").to_string()
         } else if h.field_name == "monitor_added" || (h.type_ == 12 && h.field_name.is_empty()) {
             let target = if !h.new_value.is_empty() {
                 h.new_value.clone()
@@ -169,7 +171,11 @@ pub fn render_bug_history_html(
             } else {
                 h.old_value.clone()
             };
-            format!("Monitor Added: {}", html_escape(&target))
+            format!(
+                "{}: {}",
+                crate::views::locale::tr("Monitor Added"),
+                html_escape(&target)
+            )
         } else if h.field_name == "monitor_removed" || (h.type_ == 13 && h.field_name.is_empty()) {
             let target = if !h.old_value.is_empty() {
                 h.old_value.clone()
@@ -178,7 +184,11 @@ pub fn render_bug_history_html(
             } else {
                 h.new_value.clone()
             };
-            format!("Monitor Removed: {}", html_escape(&target))
+            format!(
+                "{}: {}",
+                crate::views::locale::tr("Monitor Removed"),
+                html_escape(&target)
+            )
         } else {
             let formatted_old =
                 format_history_value(&h.field_name, &h.old_value, users_map, categories_map);
@@ -209,37 +219,37 @@ pub fn render_bug_history_html(
 
 pub fn status_label(v: i32) -> &'static str {
     BugStatus::from_i32(v)
-        .map(|s| s.as_str())
+        .map(|s| crate::views::locale::tr(s.as_str()))
         .unwrap_or("unknown")
 }
 
 pub fn priority_label(v: i32) -> &'static str {
     BugPriority::from_i32(v)
-        .map(|p| p.as_str())
+        .map(|p| crate::views::locale::tr(p.as_str()))
         .unwrap_or("unknown")
 }
 
 pub fn severity_label(v: i32) -> &'static str {
     BugSeverity::from_i32(v)
-        .map(|s| s.as_str())
+        .map(|s| crate::views::locale::tr(s.as_str()))
         .unwrap_or("unknown")
 }
 
 pub fn reproducibility_label(v: i32) -> &'static str {
     BugReproducibility::from_i32(v)
-        .map(|r| r.as_str())
+        .map(|r| crate::views::locale::tr(r.as_str()))
         .unwrap_or("unknown")
 }
 
 pub fn resolution_label(v: i32) -> &'static str {
     BugResolution::from_i32(v)
-        .map(|r| r.as_str())
+        .map(|r| crate::views::locale::tr(r.as_str()))
         .unwrap_or("unknown")
 }
 
 pub fn relationship_label(v: i32) -> &'static str {
     RelationshipType::from_i32(v)
-        .map(|r| r.as_str())
+        .map(|r| crate::views::locale::tr(r.as_str()))
         .unwrap_or("related to")
 }
 
@@ -348,7 +358,7 @@ pub fn render_my_view_box_with_meta(
 
     if bugs.is_empty() {
         rows.push_str(
-            r#"<tr><td colspan="2" class="text-center py-3 text-xs text-gray-500">No issues found.</td></tr>"#,
+            if crate::views::locale::language()=="vi" {r#"<tr><td colspan="2" class="text-center py-3 text-xs text-gray-500">Không tìm thấy vấn đề nào.</td></tr>"#} else {r#"<tr><td colspan="2" class="text-center py-3 text-xs text-gray-500">No issues found.</td></tr>"#},
         );
     } else {
         for b in bugs.iter().take(10) {
@@ -391,6 +401,7 @@ pub fn render_my_view_box_with_meta(
                 String::new()
             };
 
+            let updated_caption = crate::views::locale::tr("Updated");
             rows.push_str(&format!(
                 r#"<tr>
                     <td class="w-32 whitespace-nowrap align-top">
@@ -409,7 +420,7 @@ pub fn render_my_view_box_with_meta(
                             <a href="/view_bug_page/{}" class="font-semibold hover:underline{}">{}</a>{}
                         </div>
                         <div class="text-[11px] text-gray-500 mt-0.5">
-                            {}{} &middot; {} &middot; Updated: {}
+                            {}{} &middot; {} &middot; {updated_caption}: {}
                         </div>
                     </td>
                 </tr>"#,
@@ -442,7 +453,7 @@ pub fn render_my_view_box_with_meta(
                 </h4>
                 <div class="widget-toolbar">
                     <div class="widget-menu">
-                        <a class="btn btn-white btn-round btn-sm" href="{}">View Issues</a>
+                        <a class="btn btn-white btn-round btn-sm" href="{}">{i18n_view_issues}</a>
                     </div>
                     <button type="button" data-action="collapse" aria-expanded="true" title="Toggle section">
                         <i class="fa fa-chevron-up" aria-hidden="true"></i>
@@ -462,10 +473,11 @@ pub fn render_my_view_box_with_meta(
         html_escape(widget_id),
         html_escape(icon),
         html_escape(link),
-        html_escape(title),
+        html_escape(crate::views::locale::tr(title)),
         range_badge,
         html_escape(link),
-        rows
+        rows,
+        i18n_view_issues = crate::views::locale::tr("View Issues"),
     )
 }
 
@@ -473,45 +485,55 @@ fn describe_timeline_event(
     ev: &TimelineEvent,
     users_map: &HashMap<i64, String>,
 ) -> (&'static str, &'static str, String) {
+    use crate::views::locale::tr;
     if ev.type_ == 1 && ev.field_name.is_empty() {
-        return ("fa-plus", "bg-emerald-600", "created issue".to_string());
+        return ("fa-plus", "bg-emerald-600", tr("created issue").to_string());
     }
     match ev.field_name.as_str() {
         "bugnote_added" => (
             "fa-comment-o",
             "bg-sky-600",
-            "commented on issue".to_string(),
+            tr("commented on issue").to_string(),
         ),
         "bugnote_updated" => (
             "fa-pencil",
             "bg-sky-600",
-            "edited a note on issue".to_string(),
+            tr("edited a note on issue").to_string(),
         ),
         "bugnote_view_state" => (
             "fa-eye-slash",
             "bg-slate-600",
-            "updated note visibility on issue".to_string(),
+            tr("updated note visibility on issue").to_string(),
         ),
         "status" => {
             let old_code = ev.old_value.trim().parse::<i32>().unwrap_or(0);
             let new_code = ev.new_value.trim().parse::<i32>().unwrap_or(0);
             if old_code < 90 && new_code >= 90 {
-                ("fa-power-off", "bg-gray-600", "closed issue".to_string())
+                (
+                    "fa-power-off",
+                    "bg-gray-600",
+                    tr("closed issue").to_string(),
+                )
             } else if old_code < 80 && new_code >= 80 {
                 (
                     "fa-thumbs-o-up",
                     "bg-green-600",
-                    "resolved issue".to_string(),
+                    tr("resolved issue").to_string(),
                 )
             } else if old_code >= 80 && new_code < 80 {
-                ("fa-refresh", "bg-amber-600", "reopened issue".to_string())
+                (
+                    "fa-refresh",
+                    "bg-amber-600",
+                    tr("reopened issue").to_string(),
+                )
             } else {
                 (
                     "fa-exchange",
                     "bg-blue-600",
-                    format!(
-                        "set status to {} on issue",
-                        html_escape(status_label(new_code))
+                    tr("set status to {} on issue").replacen(
+                        "{}",
+                        &html_escape(status_label(new_code)),
+                        1,
                     ),
                 )
             }
@@ -526,50 +548,58 @@ fn describe_timeline_event(
                 (
                     "fa-user",
                     "bg-indigo-600",
-                    format!("assigned to {} on issue", html_escape(&target)),
+                    tr("assigned to {} on issue").replacen("{}", &html_escape(&target), 1),
                 )
             } else {
-                ("fa-user", "bg-slate-500", "unassigned issue".to_string())
+                (
+                    "fa-user",
+                    "bg-slate-500",
+                    tr("unassigned issue").to_string(),
+                )
             }
         }
         "file_added" => (
             "fa-paperclip",
             "bg-teal-600",
-            format!("attached {} to issue", html_escape(&ev.new_value)),
+            tr("attached {} to issue").replacen("{}", &html_escape(&ev.new_value), 1),
         ),
         "file_deleted" => (
             "fa-trash-o",
             "bg-red-600",
-            format!("removed {} from issue", html_escape(&ev.old_value)),
+            tr("removed {} from issue").replacen("{}", &html_escape(&ev.old_value), 1),
         ),
         "tag_attached" => (
             "fa-tag",
             "bg-purple-600",
-            format!("tagged {} on issue", html_escape(&ev.new_value)),
+            tr("tagged {} on issue").replacen("{}", &html_escape(&ev.new_value), 1),
         ),
         "tag_detached" => (
             "fa-tag",
             "bg-slate-500",
-            format!("untagged {} on issue", html_escape(&ev.old_value)),
+            tr("untagged {} on issue").replacen("{}", &html_escape(&ev.old_value), 1),
         ),
         "monitor_added" => (
             "fa-eye",
             "bg-cyan-600",
-            "added monitor on issue".to_string(),
+            tr("added monitor on issue").to_string(),
         ),
         "monitor_removed" => (
             "fa-eye-slash",
             "bg-slate-500",
-            "removed monitor on issue".to_string(),
+            tr("removed monitor on issue").to_string(),
         ),
-        "project_id" => ("fa-arrows", "bg-amber-600", "moved issue".to_string()),
-        "created_from" | "cloned_to" => ("fa-copy", "bg-blue-600", "cloned issue".to_string()),
+        "project_id" => ("fa-arrows", "bg-amber-600", tr("moved issue").to_string()),
+        "created_from" | "cloned_to" => ("fa-copy", "bg-blue-600", tr("cloned issue").to_string()),
         other if !other.is_empty() => (
             "fa-edit",
             "bg-blue-500",
-            format!("updated {} on issue", html_escape(other)),
+            tr("updated {} on issue").replacen("{}", &html_escape(tr(other)), 1),
         ),
-        _ => ("fa-info-circle", "bg-blue-500", "updated issue".to_string()),
+        _ => (
+            "fa-info-circle",
+            "bg-blue-500",
+            tr("updated issue").to_string(),
+        ),
     }
 }
 
@@ -578,7 +608,7 @@ pub fn render_timeline_widget(
     users_map: &HashMap<i64, String>,
 ) -> String {
     let body_html = if events.is_empty() {
-        r#"<div class="widget-main"><p class="text-xs text-gray-500 text-center py-6 m-0">No recent activity found.</p></div>"#.to_string()
+        if crate::views::locale::language()=="vi" {r#"<div class="widget-main"><p class="text-xs text-gray-500 text-center py-6 m-0">Không có hoạt động gần đây.</p></div>"#} else {r#"<div class="widget-main"><p class="text-xs text-gray-500 text-center py-6 m-0">No recent activity found.</p></div>"#}.to_string()
     } else {
         let mut items = String::new();
         for ev in events {
@@ -623,7 +653,7 @@ pub fn render_timeline_widget(
         r#"<div id="timeline" class="widget-box widget-color-blue2 !mb-0" data-widget-id="my_view_timeline">
             <div class="widget-header widget-header-small">
                 <h4 class="widget-title lighter">
-                    <i class="fa fa-clock-o" aria-hidden="true"></i> Timeline
+                    <i class="fa fa-clock-o" aria-hidden="true"></i> {i18n_timeline}
                 </h4>
                 <div class="widget-toolbar">
                     <button type="button" data-action="collapse" aria-expanded="true" title="Toggle Timeline">
@@ -635,7 +665,8 @@ pub fn render_timeline_widget(
                 {}
             </div>
         </div>"#,
-        body_html
+        body_html,
+        i18n_timeline = crate::views::locale::tr("Timeline"),
     )
 }
 
@@ -690,10 +721,13 @@ pub fn render_my_view_page_configured(
     let mut boxes_html = String::new();
     if boxes.is_empty() {
         boxes_html.push_str(
-            r#"<div class="widget-box widget-color-blue2">
+            if crate::views::locale::language()=="vi" {r#"<div class="widget-box widget-color-blue2">
+                <div class="widget-header"><h4 class="widget-title"><i class="fa fa-sliders" aria-hidden="true"></i> Tổng quan</h4></div>
+                <div class="widget-body text-xs">Chưa bật mục nào trên trang tổng quan. Vào <a href="/my_view_config_page">Cấu hình trang tổng quan</a> để chọn các mục.</div>
+            </div>"#} else {r#"<div class="widget-box widget-color-blue2">
                 <div class="widget-header"><h4 class="widget-title"><i class="fa fa-sliders" aria-hidden="true"></i> My View</h4></div>
                 <div class="widget-body text-xs">No My View boxes are enabled. Visit <a href="/my_view_config_page">Configure My View</a> to choose your sections.</div>
-            </div>"#,
+            </div>"#},
         );
     } else {
         for (kind, bugs) in boxes {
@@ -732,9 +766,9 @@ pub fn render_my_view_page_configured(
     let content = format!(
         r#"{err_banner}
         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h2 class="section-title mb-0 border-none"><i class="fa fa-dashboard" aria-hidden="true"></i> My View</h2>
+            <h2 class="section-title mb-0 border-none"><i class="fa fa-dashboard" aria-hidden="true"></i> {i18n_my_view}</h2>
             <a href="/my_view_config_page" class="btn btn-white btn-round btn-sm">
-                <i class="fa fa-sliders" aria-hidden="true"></i> Configure My View
+                <i class="fa fa-sliders" aria-hidden="true"></i> {i18n_configure_my_view}
             </a>
         </div>
         {layout_body}
@@ -742,6 +776,8 @@ pub fn render_my_view_page_configured(
         err_banner = err_banner,
         layout_body = layout_body,
         legend = render_status_legend(),
+        i18n_my_view = crate::views::locale::tr("My View"),
+        i18n_configure_my_view = crate::views::locale::tr("Configure My View"),
     );
 
     render_layout("My View", ctx, flash_msg, &content)
@@ -791,7 +827,7 @@ pub fn render_my_view_config_page(
             key = kind.key(),
             checked = checked,
             icon = kind.icon(),
-            label = html_escape(kind.label()),
+            label = html_escape(crate::views::locale::tr(kind.label())),
             desc = html_escape(kind.description()),
             order = entry.order,
         ));
@@ -804,11 +840,11 @@ pub fn render_my_view_config_page(
         <div class="widget-box widget-color-blue2">
             <div class="widget-header widget-header-small">
                 <h4 class="widget-title lighter">
-                    <i class="fa fa-sliders" aria-hidden="true"></i> Configure My View Boxes (9 Boxes &amp; Timeline)
+                    <i class="fa fa-sliders" aria-hidden="true"></i> {i18n_configure_my_view_boxes_9_boxes_amp}
                 </h4>
                 <div class="widget-toolbar">
                     <a href="/my_view_page" class="btn btn-white btn-round btn-sm">
-                        <i class="fa fa-arrow-left" aria-hidden="true"></i> Back to My View
+                        <i class="fa fa-arrow-left" aria-hidden="true"></i> {i18n_back_to_my_view}
                     </a>
                 </div>
             </div>
@@ -818,10 +854,10 @@ pub fn render_my_view_config_page(
                         <table id="my-view-config-table" class="data-table">
                             <thead>
                                 <tr>
-                                    <th class="w-16 text-center">Visible</th>
-                                    <th>Box</th>
-                                    <th>Description</th>
-                                    <th class="w-40 text-center">Order</th>
+                                    <th class="w-16 text-center">{i18n_visible}</th>
+                                    <th>{i18n_box}</th>
+                                    <th>{i18n_description}</th>
+                                    <th class="w-40 text-center">{i18n_order}</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -832,21 +868,21 @@ pub fn render_my_view_config_page(
                     <div class="mt-3 p-3 bg-gray-50 border border-gray-200 rounded">
                         <label class="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
                             <input type="checkbox" name="show_timeline" value="1" {timeline_checked}>
-                            <span>Show Activity Timeline panel on My View</span>
+                            <span>{i18n_show_activity_timeline_panel_on_my_}</span>
                         </label>
                     </div>
                     <div class="mt-3 flex flex-wrap items-center gap-2">
                         <button type="submit" class="btn btn-primary btn-sm">
-                            <i class="fa fa-save" aria-hidden="true"></i> Save My View Layout
+                            <i class="fa fa-save" aria-hidden="true"></i> {i18n_save_my_view_layout}
                         </button>
-                        <a href="/my_view_page" class="btn btn-white btn-round btn-sm">Cancel</a>
+                        <a href="/my_view_page" class="btn btn-white btn-round btn-sm">{i18n_cancel}</a>
                     </div>
                 </form>
                 <div class="mt-4 pt-3 border-t border-gray-200">
                     <form method="POST" action="/my_view_config_update" class="inline-form">
                         <input type="hidden" name="action" value="reset">
                         <button type="submit" class="btn btn-white btn-round btn-sm" data-confirm="Reset My View layout to defaults?">
-                            <i class="fa fa-undo" aria-hidden="true"></i> Reset to Defaults
+                            <i class="fa fa-undo" aria-hidden="true"></i> {i18n_reset_to_defaults}
                         </button>
                     </form>
                 </div>
@@ -855,6 +891,18 @@ pub fn render_my_view_config_page(
         err_banner = err_banner,
         rows_html = rows_html,
         timeline_checked = timeline_checked,
+        i18n_configure_my_view_boxes_9_boxes_amp =
+            crate::views::locale::tr("Configure My View Boxes (9 Boxes &amp; Timeline)"),
+        i18n_back_to_my_view = crate::views::locale::tr("Back to My View"),
+        i18n_visible = crate::views::locale::tr("Visible"),
+        i18n_box = crate::views::locale::tr("Box"),
+        i18n_description = crate::views::locale::tr("Description"),
+        i18n_order = crate::views::locale::tr("Order"),
+        i18n_show_activity_timeline_panel_on_my_ =
+            crate::views::locale::tr("Show Activity Timeline panel on My View"),
+        i18n_save_my_view_layout = crate::views::locale::tr("Save My View Layout"),
+        i18n_cancel = crate::views::locale::tr("Cancel"),
+        i18n_reset_to_defaults = crate::views::locale::tr("Reset to Defaults"),
     );
 
     render_layout("Configure My View", ctx, msg, &content)
@@ -900,7 +948,10 @@ fn render_sortable_th_with_title(
 
     format!(
         r#"<th class="whitespace-nowrap"{}><a href="{}" class="inline-flex items-center gap-1 text-inherit no-underline hover:underline">{}{}</a></th>"#,
-        title_attr, url, label, caret_icon
+        title_attr,
+        url,
+        crate::views::locale::tr(label),
+        caret_icon
     )
 }
 
@@ -1066,8 +1117,9 @@ fn render_version_scope_bar(filter: &BugFilter, query: &ListBugsQuery) -> String
         String::new()
     } else {
         format!(
-            r#"<div class="widget-toolbox flex flex-wrap items-center gap-2 text-xs"><span class="font-semibold text-gray-700">Version Scope:</span>{}</div>"#,
-            chips
+            r#"<div class="widget-toolbox flex flex-wrap items-center gap-2 text-xs"><span class="font-semibold text-gray-700">{i18n_version_scope}</span>{}</div>"#,
+            chips,
+            i18n_version_scope = crate::views::locale::tr("Version Scope:"),
         )
     }
 }
@@ -1093,7 +1145,7 @@ fn render_buglist_header_cell(
         "severity" => render_sortable_th(query, "severity", "Severity"),
         "status" => render_sortable_th(query, "status", "Status"),
         "last_updated" => render_sortable_th(query, "last_updated", "Updated"),
-        "summary" => render_sortable_th(query, "summary", "Summary"),
+        "summary" => render_sortable_th(query, "summary", "Issue Summary"),
         "resolution" | "reproducibility" | "view_state" | "date_submitted" | "due_date" => {
             let label = standard_column_label(col).unwrap_or(col);
             render_sortable_th(query, col, label)
@@ -1105,7 +1157,7 @@ fn render_buglist_header_cell(
                     .map(String::as_str)
                     .unwrap_or(other)
             } else {
-                standard_column_label(other).unwrap_or(other)
+                standard_column_label(other).map(crate::views::locale::tr).unwrap_or(other)
             };
             format!(r#"<th class="whitespace-nowrap">{}</th>"#, html_escape(label))
         }
@@ -1333,7 +1385,11 @@ fn render_buglist_data_cell(
         }
         "summary" => {
             let priv_badge = if b.view_state == 50 {
-                r#" <span class="badge badge-warning">private</span>"#
+                if crate::views::locale::language() == "vi" {
+                    r#" <span class="badge badge-warning">riêng tư</span>"#
+                } else {
+                    r#" <span class="badge badge-warning">private</span>"#
+                }
             } else {
                 ""
             };
@@ -1662,9 +1718,12 @@ fn render_custom_field_filter_cell(
                     ""
                 };
                 opts_html.push_str(&format!(
-                    r#"<option value="1" {}>yes</option><option value="0" {}>no</option>"#,
+                    r#"<option value="1" {}>{i18n_yes}</option><option value="0" {}>{i18n_no}</option>"#,
                     sel_yes, sel_no
-                ));
+                ,
+        i18n_yes = crate::views::locale::tr("yes"),
+        i18n_no = crate::views::locale::tr("no"),
+));
             } else {
                 for opt in resolved_opts {
                     let sel = if selected_vals.iter().any(|v| v.eq_ignore_ascii_case(opt)) {
@@ -1744,9 +1803,11 @@ pub fn render_view_all_bug_page(
     let mut rows_html = String::new();
     if bugs.is_empty() {
         rows_html.push_str(&format!(
-            r#"<tr><td colspan="{}" class="text-center py-4 text-gray-500">No issues found.</td></tr>"#,
+            r#"<tr><td colspan="{}" class="text-center py-4 text-gray-500">{i18n_no_issues_found}</td></tr>"#,
             col_count
-        ));
+        ,
+        i18n_no_issues_found = crate::views::locale::tr("No issues found."),
+));
     } else {
         for (idx, b) in bugs.iter().enumerate() {
             let row_class = if idx % 2 == 0 {
@@ -1785,8 +1846,9 @@ pub fn render_view_all_bug_page(
     };
     let next_link = if (offset as usize) + bugs.len() < total {
         format!(
-            r#"<a class="btn btn-white btn-round btn-sm" href="{}">Next »</a>"#,
-            build_view_all_bug_page_url(query, page + 1)
+            r#"<a class="btn btn-white btn-round btn-sm" href="{}">{i18n_next}</a>"#,
+            build_view_all_bug_page_url(query, page + 1),
+            i18n_next = crate::views::locale::tr("Next »"),
         )
     } else {
         String::new()
@@ -1927,7 +1989,9 @@ pub fn render_view_all_bug_page(
         };
         priority_opts.push_str(&format!(
             r#"<option value="{}" {}>{}</option>"#,
-            code, sel, name
+            code,
+            sel,
+            crate::views::locale::tr(name)
         ));
     }
 
@@ -1949,7 +2013,9 @@ pub fn render_view_all_bug_page(
         };
         severity_opts.push_str(&format!(
             r#"<option value="{}" {}>{}</option>"#,
-            code, sel, name
+            code,
+            sel,
+            crate::views::locale::tr(name)
         ));
     }
 
@@ -2036,7 +2102,7 @@ pub fn render_view_all_bug_page(
     let fixed_version_opts = build_version_opts(&sel_fixed_versions);
 
     let view_state_opts = format!(
-        r#"<option value="0" {}>[any]</option><option value="10" {}>public</option><option value="50" {}>private</option>"#,
+        r#"<option value="0" {}>[any]</option><option value="10" {}>{i18n_public}</option><option value="50" {}>{i18n_private}</option>"#,
         if filter.view_state.is_none() {
             "selected"
         } else {
@@ -2051,10 +2117,12 @@ pub fn render_view_all_bug_page(
             "selected"
         } else {
             ""
-        }
+        },
+        i18n_public = crate::views::locale::tr("public"),
+        i18n_private = crate::views::locale::tr("private"),
     );
     let sticky_opts = format!(
-        r#"<option value="-1" {}>[any]</option><option value="1" {}>yes</option><option value="0" {}>no</option>"#,
+        r#"<option value="-1" {}>[any]</option><option value="1" {}>{i18n_yes}</option><option value="0" {}>{i18n_no}</option>"#,
         if filter.sticky.is_none() {
             "selected"
         } else {
@@ -2069,7 +2137,9 @@ pub fn render_view_all_bug_page(
             "selected"
         } else {
             ""
-        }
+        },
+        i18n_yes = crate::views::locale::tr("yes"),
+        i18n_no = crate::views::locale::tr("no"),
     );
 
     let mut rel_type_opts = format!(
@@ -2133,8 +2203,9 @@ pub fn render_view_all_bug_page(
             });
         let delete_btn = if can_del {
             format!(
-                r#"<form method="POST" action="/filter_delete/{}" class="inline-form ml-0.5"><button type="submit" class="btn btn-danger btn-white btn-round btn-sm" data-confirm="Delete filter?" title="Delete filter">Delete</button></form>"#,
-                sf.id
+                r#"<form method="POST" action="/filter_delete/{}" class="inline-form ml-0.5"><button type="submit" class="btn btn-danger btn-white btn-round btn-sm" data-confirm="Delete filter?" title="Delete filter">{i18n_delete}</button></form>"#,
+                sf.id,
+                i18n_delete = crate::views::locale::tr("Delete"),
             )
         } else {
             String::new()
@@ -2149,7 +2220,11 @@ pub fn render_view_all_bug_page(
     let can_save_filter = meta.can_save_filter.unwrap_or(ctx.user.access_level >= 25);
     let can_save_public = meta.can_save_public.unwrap_or(ctx.user.access_level >= 70);
     let manage_filters_btn = if can_save_filter {
-        r#"<a href="/manage_filter_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-sliders" aria-hidden="true"></i> Manage Filters</a>"#
+        if crate::views::locale::language() == "vi" {
+            r#"<a href="/manage_filter_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-sliders" aria-hidden="true"></i> Quản lý bộ lọc</a>"#
+        } else {
+            r#"<a href="/manage_filter_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-sliders" aria-hidden="true"></i> Manage Filters</a>"#
+        }
     } else {
         ""
     };
@@ -2158,18 +2233,24 @@ pub fn render_view_all_bug_page(
     } else {
         format!(
             r#"<div class="flex flex-wrap items-center gap-2 mb-2">
-                <label class="text-xs font-semibold text-gray-700" for="saved_filter_select">Saved Filters:</label>
+                <label class="text-xs font-semibold text-gray-700" for="saved_filter_select">{i18n_saved_filters}</label>
                 <select id="saved_filter_select" class="!w-auto text-xs">{}</select>
                 {}
                 <div class="flex flex-wrap items-center">{}</div>
             </div>"#,
-            saved_filter_select_opts, manage_filters_btn, saved_filters_html
+            saved_filter_select_opts,
+            manage_filters_btn,
+            saved_filters_html,
+            i18n_saved_filters = crate::views::locale::tr("Saved Filters:"),
         )
     };
 
     let active_per_page = clamp_per_page(query.per_page.or(filter.per_page));
-    let mut per_page_html =
-        String::from(r#"<span class="text-xs font-medium text-gray-700 mr-1.5">Per page:</span>"#);
+    let mut per_page_html = String::from(if crate::views::locale::language() == "vi" {
+        r#"<span class="text-xs font-medium text-gray-700 mr-1.5">Mỗi trang:</span>"#
+    } else {
+        r#"<span class="text-xs font-medium text-gray-700 mr-1.5">Per page:</span>"#
+    });
     for &cnt in &[10, 25, 50, 100] {
         if cnt == active_per_page {
             per_page_html.push_str(&format!(
@@ -2202,7 +2283,10 @@ pub fn render_view_all_bug_page(
         }
     }
 
-    let mut bulk_handler_opts = String::from(r#"<option value="0">(Unassigned)</option>"#);
+    let mut bulk_handler_opts = format!(
+        r#"<option value="0">({})</option>"#,
+        crate::views::locale::tr("Unassigned")
+    );
     for u in all_users {
         bulk_handler_opts.push_str(&format!(
             r#"<option value="{}">{}</option>"#,
@@ -2293,7 +2377,11 @@ pub fn render_view_all_bug_page(
     }
 
     let public_checkbox = if can_save_public {
-        r#"<label class="text-xs inline-flex items-center gap-1"><input type="checkbox" name="is_public" value="1"> Public</label>"#
+        if crate::views::locale::language() == "vi" {
+            r#"<label class="text-xs inline-flex items-center gap-1"><input type="checkbox" name="is_public" value="1"> Công khai</label>"#
+        } else {
+            r#"<label class="text-xs inline-flex items-center gap-1"><input type="checkbox" name="is_public" value="1"> Public</label>"#
+        }
     } else {
         ""
     };
@@ -2303,9 +2391,11 @@ pub fn render_view_all_bug_page(
                 {}
                 <input type="text" name="name" placeholder="Saved filter name" class="!max-w-[180px]" required>
                 {}
-                <button type="submit" class="btn btn-primary btn-sm">Save Current Filter</button>
+                <button type="submit" class="btn btn-primary btn-sm">{i18n_save_current_filter}</button>
             </form>"#,
-            save_hidden_inputs, public_checkbox
+            save_hidden_inputs,
+            public_checkbox,
+            i18n_save_current_filter = crate::views::locale::tr("Save Current Filter"),
         )
     } else {
         String::new()
@@ -2316,11 +2406,13 @@ pub fn render_view_all_bug_page(
     let permalink_url = build_filter_permalink_url(&permalink_filter, query.filter_id);
     let permalink_bar = format!(
         r#"<div class="flex flex-wrap items-center gap-2 mt-2">
-            <label for="filter_permalink_input" class="text-xs font-semibold text-gray-700"><i class="fa fa-link" aria-hidden="true"></i> Permalink:</label>
+            <label for="filter_permalink_input" class="text-xs font-semibold text-gray-700"><i class="fa fa-link" aria-hidden="true"></i> {i18n_permalink}</label>
             <input type="text" id="filter_permalink_input" value="{}" readonly class="!w-72 text-xs bg-gray-50">
-            <button type="button" class="btn btn-white btn-round btn-sm" data-copy-target="filter_permalink_input">Copy Link</button>
+            <button type="button" class="btn btn-white btn-round btn-sm" data-copy-target="filter_permalink_input">{i18n_copy_link}</button>
         </div>"#,
-        html_escape(&permalink_url)
+        html_escape(&permalink_url),
+        i18n_permalink = crate::views::locale::tr("Permalink:"),
+        i18n_copy_link = crate::views::locale::tr("Copy Link"),
     );
 
     let match_all_sel = if filter.match_type != FILTER_MATCH_ANY {
@@ -2346,6 +2438,11 @@ pub fn render_view_all_bug_page(
 
     let version_scope_bar = render_version_scope_bar(filter, query);
 
+    let filter_caption = crate::views::locale::tr("Filters");
+    let quick_search = crate::views::locale::tr("Quick search");
+    let search_caption = crate::views::locale::tr("Search...");
+    let view_caption = crate::views::locale::tr("Viewing Issues");
+    let action_caption = crate::views::locale::tr("Select Action");
     let content = format!(
         r#"{}
         <noscript><style>#filter.collapsed > .widget-body {{ display: block; }}</style></noscript>
@@ -2355,16 +2452,16 @@ pub fn render_view_all_bug_page(
                     <button type="button" data-action="collapse" aria-expanded="false" title="Toggle Filters" class="bg-transparent border-0 text-white cursor-pointer p-0 mr-1">
                         <i class="fa fa-chevron-down" aria-hidden="true"></i>
                     </button>
-                    <i class="fa fa-filter" aria-hidden="true"></i> Filters {}
+                    <i class="fa fa-filter" aria-hidden="true"></i> {filter_caption} {}
                 </h4>
                 <div class="widget-toolbar flex-wrap">
                     <form method="GET" action="/view_all_bug_page" class="inline-flex items-center gap-1.5 m-0">
                         {}
-                        <input type="text" name="q" value="{}" placeholder="Search..." aria-label="Quick search" class="!w-36 sm:!w-44 !py-1 !px-2 text-xs text-gray-800 bg-white">
-                        <button type="submit" class="btn btn-white btn-round btn-sm">Apply Filter</button>
+                        <input type="text" name="q" value="{}" placeholder="{search_caption}" aria-label="{quick_search}" class="!w-36 sm:!w-44 !py-1 !px-2 text-xs text-gray-800 bg-white">
+                        <button type="submit" class="btn btn-white btn-round btn-sm">{i18n_apply_filter}</button>
                     </form>
                     <a class="btn btn-white btn-round btn-sm" href="/view_all_bug_page" title="Reset Filter">
-                        <i class="fa fa-times" aria-hidden="true"></i> Reset
+                        <i class="fa fa-times" aria-hidden="true"></i> {i18n_reset}
                     </a>
                 </div>
             </div>
@@ -2377,114 +2474,114 @@ pub fn render_view_all_bug_page(
                     {}
                     <div class="mb-3 pb-3 border-b border-gray-200">
                         <div class="filter-section-title">
-                            <i class="fa fa-users" aria-hidden="true"></i> People &amp; Status
+                            <i class="fa fa-users" aria-hidden="true"></i> {i18n_people_amp_status}
                         </div>
                         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                             <div class="filter-cell">
-                                <span class="filter-label">Reporter</span>
+                                <span class="filter-label">{i18n_reporter}</span>
                                 <select name="reporter_id" multiple size="4" class="text-xs">{}</select>
                             </div>
                             <div class="filter-cell">
-                                <span class="filter-label">Assigned To</span>
+                                <span class="filter-label">{i18n_assigned_to}</span>
                                 <select name="handler_id" multiple size="4" class="text-xs">{}</select>
                             </div>
                             <div class="filter-cell">
-                                <span class="filter-label">Monitored By</span>
+                                <span class="filter-label">{i18n_monitored_by}</span>
                                 <select name="monitored_by" multiple size="4" class="text-xs">{}</select>
                             </div>
                             <div class="filter-cell">
-                                <span class="filter-label">Note Author</span>
+                                <span class="filter-label">{i18n_note_author}</span>
                                 <select name="note_user_id" multiple size="4" class="text-xs">{}</select>
                             </div>
                             <div class="filter-cell">
-                                <span class="filter-label">Status</span>
+                                <span class="filter-label">{i18n_status}</span>
                                 <select name="status" multiple size="4" class="text-xs">{}</select>
                             </div>
                             <div class="filter-cell">
-                                <span class="filter-label">Hide Status</span>
+                                <span class="filter-label">{i18n_hide_status}</span>
                                 <select name="hide_status" class="text-xs">{}</select>
                             </div>
                             <div class="filter-cell">
-                                <span class="filter-label">Resolution</span>
+                                <span class="filter-label">{i18n_resolution}</span>
                                 <select name="resolution" multiple size="4" class="text-xs">{}</select>
                             </div>
                             <div class="filter-cell">
-                                <span class="filter-label">Match Type</span>
+                                <span class="filter-label">{i18n_match_type}</span>
                                 <select name="match_type" class="text-xs" aria-label="Match Type">
-                                    <option value="0" {}>MATCH ALL (AND)</option>
-                                    <option value="1" {}>MATCH ANY (OR)</option>
+                                    <option value="0" {}>{i18n_match_all_and}</option>
+                                    <option value="1" {}>{i18n_match_any_or}</option>
                                 </select>
                             </div>
                         </div>
                     </div>
                     <div class="mb-3 pb-3 border-b border-gray-200">
                         <div class="filter-section-title">
-                            <i class="fa fa-tags" aria-hidden="true"></i> Classification &amp; Versions
+                            <i class="fa fa-tags" aria-hidden="true"></i> {i18n_classification_amp_versions}
                         </div>
                         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                             <div class="filter-cell">
-                                <span class="filter-label">Category</span>
+                                <span class="filter-label">{i18n_category}</span>
                                 <select name="category_id" multiple size="4" class="text-xs">{}</select>
                             </div>
                             <div class="filter-cell">
-                                <span class="filter-label">Severity</span>
+                                <span class="filter-label">{i18n_severity}</span>
                                 <select name="severity" multiple size="4" class="text-xs">{}</select>
                             </div>
                             <div class="filter-cell">
-                                <span class="filter-label">Priority</span>
+                                <span class="filter-label">{i18n_priority}</span>
                                 <select name="priority" multiple size="4" class="text-xs">{}</select>
                             </div>
                             <div class="filter-cell">
-                                <span class="filter-label">Reproducibility</span>
+                                <span class="filter-label">{i18n_reproducibility}</span>
                                 <select name="reproducibility" multiple size="4" class="text-xs">{}</select>
                             </div>
                             <div class="filter-cell">
-                                <span class="filter-label">View Status</span>
+                                <span class="filter-label">{i18n_view_status}</span>
                                 <select name="view_state" class="text-xs" aria-label="View Status">{}</select>
                             </div>
                             <div class="filter-cell">
-                                <span class="filter-label">Sticky</span>
+                                <span class="filter-label">{i18n_sticky}</span>
                                 <select name="sticky" class="text-xs" aria-label="Sticky">{}</select>
                             </div>
                             <div class="filter-cell">
-                                <span class="filter-label">Version</span>
+                                <span class="filter-label">{i18n_version}</span>
                                 <select name="version" multiple size="4" class="text-xs">{}</select>
                             </div>
                             <div class="filter-cell">
-                                <span class="filter-label">Target Version</span>
+                                <span class="filter-label">{i18n_target_version}</span>
                                 <select name="target_version" multiple size="4" class="text-xs">{}</select>
                             </div>
                             <div class="filter-cell">
-                                <span class="filter-label">Fixed in Version</span>
+                                <span class="filter-label">{i18n_fixed_in_version}</span>
                                 <select name="fixed_in_version" multiple size="4" class="text-xs">{}</select>
                             </div>
                             <div class="filter-cell">
-                                <span class="filter-label">Tag</span>
+                                <span class="filter-label">{i18n_tag}</span>
                                 <select name="tag_id" multiple size="4" class="text-xs">{}</select>
                             </div>
                         </div>
                     </div>
                     <div class="mb-3 pb-3 border-b border-gray-200">
                         <div class="filter-section-title">
-                            <i class="fa fa-calendar" aria-hidden="true"></i> Dates, Relationships &amp; Custom Fields
+                            <i class="fa fa-calendar" aria-hidden="true"></i> {i18n_dates_relationships_amp_custom_fiel}
                         </div>
                         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                             <div class="filter-cell">
-                                <span class="filter-label">Date Submitted (From / To)</span>
+                                <span class="filter-label">{i18n_date_submitted_from_to}</span>
                                 <div class="flex flex-col gap-1">
                                     <input type="date" name="date_submitted_from" value="{}" class="text-xs" aria-label="Date submitted from">
                                     <input type="date" name="date_submitted_to" value="{}" class="text-xs" aria-label="Date submitted to">
                                 </div>
                             </div>
                             <div class="filter-cell">
-                                <span class="filter-label">Last Updated (From / To)</span>
+                                <span class="filter-label">{i18n_last_updated_from_to}</span>
                                 <div class="flex flex-col gap-1">
                                     <input type="date" name="last_updated_from" value="{}" class="text-xs" aria-label="Last updated from">
                                     <input type="date" name="last_updated_to" value="{}" class="text-xs" aria-label="Last updated to">
                                 </div>
                             </div>
                             <div class="filter-cell">
-                                <span class="filter-label">Relationship</span>
+                                <span class="filter-label">{i18n_relationship}</span>
                                 <div class="flex flex-col gap-1">
                                     <select name="relationship_type" class="text-xs" aria-label="Relationship type">{}</select>
                                     <input type="number" min="1" name="relationship_bug_id" value="{}" placeholder="Target Issue #" class="text-xs">
@@ -2495,13 +2592,13 @@ pub fn render_view_all_bug_page(
                     </div>
                     <div class="flex flex-wrap gap-2 items-center justify-between">
                         <div class="flex flex-wrap gap-2 items-center">
-                            <label class="inline-flex items-center gap-1.5 font-semibold text-xs text-gray-700">Search:
+                            <label class="inline-flex items-center gap-1.5 font-semibold text-xs text-gray-700">{i18n_search}
                                 <input type="text" name="q" value="{}" placeholder="Search summary, description, id..." class="!w-56 sm:!w-64">
                             </label>
-                            <button type="submit" class="btn btn-primary btn-sm">Apply Filter</button>
-                            <a class="btn btn-white btn-round btn-sm" href="/view_all_bug_page">Reset Filter</a>
+                            <button type="submit" class="btn btn-primary btn-sm">{i18n_apply_filter}</button>
+                            <a class="btn btn-white btn-round btn-sm" href="/view_all_bug_page">{i18n_reset_filter}</a>
                         </div>
-                        <span class="text-[11px] text-gray-500"><i class="fa fa-info-circle" aria-hidden="true"></i> Ctrl/Cmd+Click for multiple</span>
+                        <span class="text-[11px] text-gray-500"><i class="fa fa-info-circle" aria-hidden="true"></i> {i18n_ctrl_cmd_click_for_multiple}</span>
                     </div>
                 </form>
                 <div class="mt-3 pt-2 border-t border-gray-200">
@@ -2516,17 +2613,17 @@ pub fn render_view_all_bug_page(
             <div class="widget-header widget-header-small">
                 <h4 class="widget-title lighter">
                     <i class="fa fa-columns" aria-hidden="true"></i>
-                    Viewing Issues ({})
+                    {view_caption} ({})
                     <span class="badge badge-toolbar-count">{}</span>
                 </h4>
                 <div class="widget-toolbar flex-wrap">
-                    <a class="btn btn-white btn-round btn-sm" href="/account_manage_columns_page"><i class="fa fa-columns" aria-hidden="true"></i> Columns</a>
-                    <a class="btn btn-white btn-round btn-sm" href="{}"><i class="fa fa-print" aria-hidden="true"></i> Print Reports</a>
-                    <a class="btn btn-white btn-round btn-sm" href="{}"><i class="fa fa-download" aria-hidden="true"></i> CSV Export</a>
-                    <a class="btn btn-white btn-round btn-sm" href="{}"><i class="fa fa-file-excel-o" aria-hidden="true"></i> Excel Export</a>
-                    <a class="btn btn-white btn-round btn-sm" href="{}"><i class="fa fa-file-word-o" aria-hidden="true"></i> Word Export</a>
+                    <a class="btn btn-white btn-round btn-sm" href="/account_manage_columns_page"><i class="fa fa-columns" aria-hidden="true"></i> {i18n_columns}</a>
+                    <a class="btn btn-white btn-round btn-sm" href="{}"><i class="fa fa-print" aria-hidden="true"></i> {i18n_print_reports}</a>
+                    <a class="btn btn-white btn-round btn-sm" href="{}"><i class="fa fa-download" aria-hidden="true"></i> {i18n_csv_export}</a>
+                    <a class="btn btn-white btn-round btn-sm" href="{}"><i class="fa fa-file-excel-o" aria-hidden="true"></i> {i18n_excel_export}</a>
+                    <a class="btn btn-white btn-round btn-sm" href="{}"><i class="fa fa-file-word-o" aria-hidden="true"></i> {i18n_word_export}</a>
                     <a class="btn btn-white btn-round btn-sm" href="{}"><i class="fa fa-rss text-orange-600" aria-hidden="true"></i> RSS</a>
-                    <a class="btn btn-success btn-sm" href="/bug_report_page"><i class="fa fa-edit" aria-hidden="true"></i> Report Issue</a>
+                    <a class="btn btn-success btn-sm" href="/bug_report_page"><i class="fa fa-edit" aria-hidden="true"></i> {i18n_report_issue}</a>
                 </div>
             </div>
             <div class="widget-body !p-0">
@@ -2556,123 +2653,123 @@ pub fn render_view_all_bug_page(
                     </div>
                     <div class="widget-toolbox flex flex-wrap items-center justify-between gap-3">
                         <div class="bulk-action-bar flex flex-wrap gap-2 items-center">
-                            <span class="font-bold text-xs text-gray-700">Action:</span>
+                            <span class="font-bold text-xs text-gray-700">{i18n_action}</span>
                             <select name="action" id="bulk_action_select" class="!w-auto font-semibold text-xs">
-                                <option value="" selected disabled>-- Select Action --</option>
-                                <option value="MOVE">Move</option>
-                                <option value="COPY">Copy</option>
-                                <option value="ASSIGN">Assign</option>
-                                <option value="CLOSE">Close</option>
-                                <option value="DELETE">Delete</option>
-                                <option value="RESOLVE">Resolve</option>
-                                <option value="UP_STATUS">Update Status</option>
-                                <option value="UP_PRIOR">Update Priority</option>
-                                <option value="UP_SEV">Update Severity</option>
-                                <option value="UP_CATEGORY">Update Category</option>
-                                <option value="UP_TARGET_VERSION">Update Target Version</option>
-                                <option value="UP_DUE_DATE">Update Due Date</option>
-                                <option value="VIEW_STATUS">Update View Status</option>
-                                <option value="SET_STICKY">Set Sticky</option>
-                                <option value="ADD_NOTE">Add Note</option>
-                                <option value="ATTACH_TAGS">Attach Tags</option>
+                                <option value="" selected disabled>-- {action_caption} --</option>
+                                <option value="MOVE">{i18n_move}</option>
+                                <option value="COPY">{i18n_copy}</option>
+                                <option value="ASSIGN">{i18n_assign}</option>
+                                <option value="CLOSE">{i18n_close}</option>
+                                <option value="DELETE">{i18n_delete}</option>
+                                <option value="RESOLVE">{i18n_resolve}</option>
+                                <option value="UP_STATUS">{i18n_update_status}</option>
+                                <option value="UP_PRIOR">{i18n_update_priority}</option>
+                                <option value="UP_SEV">{i18n_update_severity}</option>
+                                <option value="UP_CATEGORY">{i18n_update_category}</option>
+                                <option value="UP_TARGET_VERSION">{i18n_update_target_version}</option>
+                                <option value="UP_DUE_DATE">{i18n_update_due_date}</option>
+                                <option value="VIEW_STATUS">{i18n_update_view_status}</option>
+                                <option value="SET_STICKY">{i18n_set_sticky}</option>
+                                <option value="ADD_NOTE">{i18n_add_note}</option>
+                                <option value="ATTACH_TAGS">{i18n_attach_tags}</option>
                             </select>
                             <div class="bulk-input-group hidden items-center gap-1.5" data-actions="MOVE,COPY">
-                                <span class="text-xs">Project:</span>
+                                <span class="text-xs">{i18n_project}</span>
                                 <select name="target_project_id" class="!w-auto">{}</select>
                             </div>
                             <div class="bulk-input-group hidden items-center gap-1.5" data-actions="ASSIGN">
-                                <span class="text-xs">Assign To:</span>
+                                <span class="text-xs">{i18n_assign_to}</span>
                                 <select name="handler_id" class="!w-auto">{}</select>
                             </div>
                             <div class="bulk-input-group hidden items-center gap-1.5" data-actions="UP_STATUS">
-                                <span class="text-xs">Status:</span>
+                                <span class="text-xs">{i18n_status_alt}</span>
                                 <select name="status" class="!w-auto">
-                                    <option value="10">new</option>
-                                    <option value="20">feedback</option>
-                                    <option value="30">acknowledged</option>
-                                    <option value="40">confirmed</option>
-                                    <option value="50">assigned</option>
-                                    <option value="80">resolved</option>
-                                    <option value="90">closed</option>
+                                    <option value="10">{i18n_new}</option>
+                                    <option value="20">{i18n_feedback}</option>
+                                    <option value="30">{i18n_acknowledged}</option>
+                                    <option value="40">{i18n_confirmed}</option>
+                                    <option value="50">{i18n_assigned}</option>
+                                    <option value="80">{i18n_resolved}</option>
+                                    <option value="90">{i18n_closed}</option>
                                 </select>
                             </div>
                             <div class="bulk-input-group hidden items-center gap-1.5" data-actions="RESOLVE,UP_STATUS">
-                                <span class="text-xs">Resolution:</span>
+                                <span class="text-xs">{i18n_resolution_alt}</span>
                                 <select name="resolution" class="!w-auto">
-                                    <option value="20" selected>fixed</option>
-                                    <option value="10">open</option>
-                                    <option value="30">reopened</option>
-                                    <option value="40">unable to reproduce</option>
-                                    <option value="50">not fixable</option>
-                                    <option value="60">duplicate</option>
-                                    <option value="70">not a bug</option>
-                                    <option value="80">suspended</option>
-                                    <option value="90">won't fix</option>
+                                    <option value="20" selected>{i18n_fixed}</option>
+                                    <option value="10">{i18n_open}</option>
+                                    <option value="30">{i18n_reopened}</option>
+                                    <option value="40">{i18n_unable_to_reproduce}</option>
+                                    <option value="50">{i18n_not_fixable}</option>
+                                    <option value="60">{i18n_duplicate}</option>
+                                    <option value="70">{i18n_not_a_bug}</option>
+                                    <option value="80">{i18n_suspended}</option>
+                                    <option value="90">{i18n_won_t_fix}</option>
                                 </select>
                             </div>
                             <div class="bulk-input-group hidden items-center gap-1.5" data-actions="UP_PRIOR">
-                                <span class="text-xs">Priority:</span>
+                                <span class="text-xs">{i18n_priority_alt}</span>
                                 <select name="priority" class="!w-auto">
-                                    <option value="10">none</option>
-                                    <option value="20">low</option>
-                                    <option value="30" selected>normal</option>
-                                    <option value="40">high</option>
-                                    <option value="50">urgent</option>
-                                    <option value="60">immediate</option>
+                                    <option value="10">{i18n_none}</option>
+                                    <option value="20">{i18n_low}</option>
+                                    <option value="30" selected>{i18n_normal}</option>
+                                    <option value="40">{i18n_high}</option>
+                                    <option value="50">{i18n_urgent}</option>
+                                    <option value="60">{i18n_immediate}</option>
                                 </select>
                             </div>
                             <div class="bulk-input-group hidden items-center gap-1.5" data-actions="UP_SEV">
-                                <span class="text-xs">Severity:</span>
+                                <span class="text-xs">{i18n_severity_alt}</span>
                                 <select name="severity" class="!w-auto">
-                                    <option value="10">feature</option>
-                                    <option value="20">trivial</option>
-                                    <option value="30">text</option>
-                                    <option value="40">tweak</option>
-                                    <option value="50" selected>minor</option>
-                                    <option value="60">major</option>
-                                    <option value="70">crash</option>
-                                    <option value="80">block</option>
+                                    <option value="10">{i18n_feature}</option>
+                                    <option value="20">{i18n_trivial}</option>
+                                    <option value="30">{i18n_text}</option>
+                                    <option value="40">{i18n_tweak}</option>
+                                    <option value="50" selected>{i18n_minor}</option>
+                                    <option value="60">{i18n_major}</option>
+                                    <option value="70">{i18n_crash}</option>
+                                    <option value="80">{i18n_block}</option>
                                 </select>
                             </div>
                             <div class="bulk-input-group hidden items-center gap-1.5" data-actions="UP_CATEGORY">
-                                <span class="text-xs">Category:</span>
+                                <span class="text-xs">{i18n_category_alt}</span>
                                 <select name="category_id" class="!w-auto">{}</select>
                             </div>
                             <div class="bulk-input-group hidden items-center gap-1.5" data-actions="UP_TARGET_VERSION">
-                                <span class="text-xs">Target Version:</span>
+                                <span class="text-xs">{i18n_target_version_alt}</span>
                                 <input type="text" name="target_version" placeholder="Version string" class="!w-[140px]">
                             </div>
                             <div class="bulk-input-group hidden items-center gap-1.5" data-actions="UP_DUE_DATE">
-                                <span class="text-xs">Due Date:</span>
+                                <span class="text-xs">{i18n_due_date}</span>
                                 <input type="date" name="due_date" class="!w-[140px]">
                             </div>
                             <div class="bulk-input-group hidden items-center gap-1.5" data-actions="VIEW_STATUS">
-                                <span class="text-xs">View Status:</span>
+                                <span class="text-xs">{i18n_view_status_alt}</span>
                                 <select name="view_state" class="!w-auto">
-                                    <option value="10">public</option>
-                                    <option value="50">private</option>
+                                    <option value="10">{i18n_public}</option>
+                                    <option value="50">{i18n_private}</option>
                                 </select>
                             </div>
                             <div class="bulk-input-group hidden items-center gap-1.5" data-actions="SET_STICKY">
-                                <span class="text-xs">Sticky:</span>
+                                <span class="text-xs">{i18n_sticky_alt}</span>
                                 <select name="sticky" class="!w-auto">
-                                    <option value="0">no</option>
-                                    <option value="1">yes</option>
+                                    <option value="0">{i18n_no}</option>
+                                    <option value="1">{i18n_yes}</option>
                                 </select>
                             </div>
                             <div class="bulk-input-group hidden items-center gap-1.5" data-actions="ADD_NOTE">
-                                <span class="text-xs">Note:</span>
+                                <span class="text-xs">{i18n_note}</span>
                                 <input type="text" name="bugnote_text" placeholder="Enter note text..." class="!w-[200px]">
                                 <select name="note_view_state" class="!w-auto">
-                                    <option value="10">public</option>
-                                    <option value="50">private</option>
+                                    <option value="10">{i18n_public}</option>
+                                    <option value="50">{i18n_private}</option>
                                 </select>
                             </div>
                             <div class="bulk-input-group hidden items-center gap-1.5" data-actions="ATTACH_TAGS">
-                                <span class="text-xs">Tags:</span>
+                                <span class="text-xs">{i18n_tags}</span>
                                 <input type="text" name="tag_string" placeholder="Comma-separated tags" class="!w-[180px]">
                             </div>
-                            <button type="submit" class="btn btn-primary btn-sm">Apply</button>
+                            <button type="submit" class="btn btn-primary btn-sm">{i18n_apply}</button>
                         </div>
                         <div class="flex items-center gap-1.5 ml-auto">
                             {} {}
@@ -2742,7 +2839,111 @@ pub fn render_view_all_bug_page(
         bulk_cat_opts,
         prev_link,
         next_link,
-        render_status_legend()
+        render_status_legend(),
+        i18n_apply_filter = crate::views::locale::tr("Apply Filter"),
+        i18n_reset = crate::views::locale::tr("Reset"),
+        i18n_people_amp_status = crate::views::locale::tr("People &amp; Status"),
+        i18n_reporter = crate::views::locale::tr("Reporter"),
+        i18n_assigned_to = crate::views::locale::tr("Assigned To"),
+        i18n_monitored_by = crate::views::locale::tr("Monitored By"),
+        i18n_note_author = crate::views::locale::tr("Note Author"),
+        i18n_status = crate::views::locale::tr("Status"),
+        i18n_hide_status = crate::views::locale::tr("Hide Status"),
+        i18n_resolution = crate::views::locale::tr("Resolution"),
+        i18n_match_type = crate::views::locale::tr("Match Type"),
+        i18n_match_all_and = crate::views::locale::tr("MATCH ALL (AND)"),
+        i18n_match_any_or = crate::views::locale::tr("MATCH ANY (OR)"),
+        i18n_classification_amp_versions =
+            crate::views::locale::tr("Classification &amp; Versions"),
+        i18n_category = crate::views::locale::tr("Category"),
+        i18n_severity = crate::views::locale::tr("Severity"),
+        i18n_priority = crate::views::locale::tr("Priority"),
+        i18n_reproducibility = crate::views::locale::tr("Reproducibility"),
+        i18n_view_status = crate::views::locale::tr("View Status"),
+        i18n_sticky = crate::views::locale::tr("Sticky"),
+        i18n_version = crate::views::locale::tr("Version"),
+        i18n_target_version = crate::views::locale::tr("Target Version"),
+        i18n_fixed_in_version = crate::views::locale::tr("Fixed in Version"),
+        i18n_tag = crate::views::locale::tr("Tag"),
+        i18n_dates_relationships_amp_custom_fiel =
+            crate::views::locale::tr("Dates, Relationships &amp; Custom Fields"),
+        i18n_date_submitted_from_to = crate::views::locale::tr("Date Submitted (From / To)"),
+        i18n_last_updated_from_to = crate::views::locale::tr("Last Updated (From / To)"),
+        i18n_relationship = crate::views::locale::tr("Relationship"),
+        i18n_search = crate::views::locale::tr("Search:"),
+        i18n_reset_filter = crate::views::locale::tr("Reset Filter"),
+        i18n_ctrl_cmd_click_for_multiple = crate::views::locale::tr("Ctrl/Cmd+Click for multiple"),
+        i18n_columns = crate::views::locale::tr("Columns"),
+        i18n_print_reports = crate::views::locale::tr("Print Reports"),
+        i18n_csv_export = crate::views::locale::tr("CSV Export"),
+        i18n_excel_export = crate::views::locale::tr("Excel Export"),
+        i18n_word_export = crate::views::locale::tr("Word Export"),
+        i18n_report_issue = crate::views::locale::tr("Report Issue"),
+        i18n_action = crate::views::locale::tr("Action:"),
+        i18n_move = crate::views::locale::tr("Move"),
+        i18n_copy = crate::views::locale::tr("Copy"),
+        i18n_assign = crate::views::locale::tr("Assign"),
+        i18n_close = crate::views::locale::tr("Close"),
+        i18n_delete = crate::views::locale::tr("Delete"),
+        i18n_resolve = crate::views::locale::tr("Resolve"),
+        i18n_update_status = crate::views::locale::tr("Update Status"),
+        i18n_update_priority = crate::views::locale::tr("Update Priority"),
+        i18n_update_severity = crate::views::locale::tr("Update Severity"),
+        i18n_update_category = crate::views::locale::tr("Update Category"),
+        i18n_update_target_version = crate::views::locale::tr("Update Target Version"),
+        i18n_update_due_date = crate::views::locale::tr("Update Due Date"),
+        i18n_update_view_status = crate::views::locale::tr("Update View Status"),
+        i18n_set_sticky = crate::views::locale::tr("Set Sticky"),
+        i18n_add_note = crate::views::locale::tr("Add Note"),
+        i18n_attach_tags = crate::views::locale::tr("Attach Tags"),
+        i18n_project = crate::views::locale::tr("Project:"),
+        i18n_assign_to = crate::views::locale::tr("Assign To:"),
+        i18n_status_alt = crate::views::locale::tr("Status:"),
+        i18n_new = crate::views::locale::tr("new"),
+        i18n_feedback = crate::views::locale::tr("feedback"),
+        i18n_acknowledged = crate::views::locale::tr("acknowledged"),
+        i18n_confirmed = crate::views::locale::tr("confirmed"),
+        i18n_assigned = crate::views::locale::tr("assigned"),
+        i18n_resolved = crate::views::locale::tr("resolved"),
+        i18n_closed = crate::views::locale::tr("closed"),
+        i18n_resolution_alt = crate::views::locale::tr("Resolution:"),
+        i18n_fixed = crate::views::locale::tr("fixed"),
+        i18n_open = crate::views::locale::tr("open"),
+        i18n_reopened = crate::views::locale::tr("reopened"),
+        i18n_unable_to_reproduce = crate::views::locale::tr("unable to reproduce"),
+        i18n_not_fixable = crate::views::locale::tr("not fixable"),
+        i18n_duplicate = crate::views::locale::tr("duplicate"),
+        i18n_not_a_bug = crate::views::locale::tr("not a bug"),
+        i18n_suspended = crate::views::locale::tr("suspended"),
+        i18n_won_t_fix = crate::views::locale::tr("won't fix"),
+        i18n_priority_alt = crate::views::locale::tr("Priority:"),
+        i18n_none = crate::views::locale::tr("none"),
+        i18n_low = crate::views::locale::tr("low"),
+        i18n_normal = crate::views::locale::tr("normal"),
+        i18n_high = crate::views::locale::tr("high"),
+        i18n_urgent = crate::views::locale::tr("urgent"),
+        i18n_immediate = crate::views::locale::tr("immediate"),
+        i18n_severity_alt = crate::views::locale::tr("Severity:"),
+        i18n_feature = crate::views::locale::tr("feature"),
+        i18n_trivial = crate::views::locale::tr("trivial"),
+        i18n_text = crate::views::locale::tr("text"),
+        i18n_tweak = crate::views::locale::tr("tweak"),
+        i18n_minor = crate::views::locale::tr("minor"),
+        i18n_major = crate::views::locale::tr("major"),
+        i18n_crash = crate::views::locale::tr("crash"),
+        i18n_block = crate::views::locale::tr("block"),
+        i18n_category_alt = crate::views::locale::tr("Category:"),
+        i18n_target_version_alt = crate::views::locale::tr("Target Version:"),
+        i18n_due_date = crate::views::locale::tr("Due Date:"),
+        i18n_view_status_alt = crate::views::locale::tr("View Status:"),
+        i18n_public = crate::views::locale::tr("public"),
+        i18n_private = crate::views::locale::tr("private"),
+        i18n_sticky_alt = crate::views::locale::tr("Sticky:"),
+        i18n_no = crate::views::locale::tr("no"),
+        i18n_yes = crate::views::locale::tr("yes"),
+        i18n_note = crate::views::locale::tr("Note:"),
+        i18n_tags = crate::views::locale::tr("Tags:"),
+        i18n_apply = crate::views::locale::tr("Apply"),
     );
 
     render_layout("View Issues", ctx, flash_msg, &content)
@@ -2789,8 +2990,14 @@ pub fn render_bug_report_page(
         ));
     }
 
-    let mut ver_opts = String::from(r#"<option value="">(none)</option>"#);
-    let mut target_ver_opts = String::from(r#"<option value="">(none)</option>"#);
+    let mut ver_opts = format!(
+        r#"<option value="">{}</option>"#,
+        crate::views::locale::tr("(none)")
+    );
+    let mut target_ver_opts = format!(
+        r#"<option value="">{}</option>"#,
+        crate::views::locale::tr("(none)")
+    );
     let allow_unreleased = effective_access >= crate::models::ACCESS_DEVELOPER;
     for v in versions {
         if v.obsolete == 0 {
@@ -2807,18 +3014,21 @@ pub fn render_bug_report_page(
     let target_ver_row = if allow_unreleased {
         format!(
             r#"<tr>
-                <th class="category"><label for="target_version">Target Version</label></th>
+                <th class="category"><label for="target_version">{i18n_target_version}</label></th>
                 <td class="input-col"><select id="target_version" name="target_version">{}</select></td>
             </tr>"#,
-            target_ver_opts
+            target_ver_opts,
+            i18n_target_version = crate::views::locale::tr("Target Version"),
         )
     } else {
         String::new()
     };
 
     let assign_to_row = if effective_access >= crate::models::ACCESS_DEVELOPER {
-        let mut user_opts =
-            String::from(r#"<option value="0" selected>(Unassigned / Category Default)</option>"#);
+        let mut user_opts = format!(
+            r#"<option value="0" selected>{}</option>"#,
+            crate::views::locale::tr("(Unassigned / Category Default)")
+        );
         for u in assignable_users {
             let display = if !u.realname.trim().is_empty() {
                 format!("{} ({})", u.username, u.realname)
@@ -2833,10 +3043,11 @@ pub fn render_bug_report_page(
         }
         format!(
             r#"<tr>
-                <th class="category"><label for="handler_id">Assign To</label></th>
+                <th class="category"><label for="handler_id">{i18n_assign_to}</label></th>
                 <td class="input-col"><select id="handler_id" name="handler_id">{}</select></td>
             </tr>"#,
-            user_opts
+            user_opts,
+            i18n_assign_to = crate::views::locale::tr("Assign To"),
         )
     } else {
         String::new()
@@ -2869,8 +3080,10 @@ pub fn render_bug_report_page(
     let (created_banner, layout_flash) = if let Some(cid) = created_bug_id {
         (
             format!(
-                r#"<div class="flash-message"><i class="fa fa-check-circle" aria-hidden="true"></i> Issue <a href="/view_bug_page/{cid}">#{cid:07}</a> submitted successfully.</div>"#,
-                cid = cid
+                r#"<div class="flash-message"><i class="fa fa-check-circle" aria-hidden="true"></i> {i18n_issue} <a href="/view_bug_page/{cid}">#{cid:07}</a> {i18n_submitted_successfully}</div>"#,
+                cid = cid,
+                i18n_issue = crate::views::locale::tr("Issue"),
+                i18n_submitted_successfully = crate::views::locale::tr("submitted successfully."),
             ),
             None,
         )
@@ -2880,6 +3093,30 @@ pub fn render_bug_report_page(
 
     let dropzone_html = render_dropzone_html("report", "Drag and drop files here, or");
 
+    let label_check_to_report_more_issues = crate::views::locale::tr("Check to report more issues");
+    let label_additional_information = crate::views::locale::tr("Additional Information");
+    let label_enter_issue_details = crate::views::locale::tr("Enter Issue Details");
+    let label_steps_to_reproduce = crate::views::locale::tr("Steps To Reproduce");
+    let label_reproducibility = crate::views::locale::tr("Reproducibility");
+    let label_product_version = crate::views::locale::tr("Product Version");
+    let label_product_build = crate::views::locale::tr("Product Build");
+    let label_issue_summary = crate::views::locale::tr("Issue Summary");
+    let label_attach_files = crate::views::locale::tr("Attach Files");
+    let label_submit_issue = crate::views::locale::tr("Submit Issue");
+    let label_description = crate::views::locale::tr("Description");
+    let label_view_status = crate::views::locale::tr("View Status");
+    let label_report_stay = crate::views::locale::tr("Report Stay");
+    let label_os_version = crate::views::locale::tr("OS Version");
+    let label_required = crate::views::locale::tr("* required");
+    let label_category = crate::views::locale::tr("Category");
+    let label_severity = crate::views::locale::tr("Severity");
+    let label_priority = crate::views::locale::tr("Priority");
+    let label_platform = crate::views::locale::tr("Platform");
+    let label_due_date = crate::views::locale::tr("Due Date");
+    let label_project = crate::views::locale::tr("Project");
+    let label_private = crate::views::locale::tr("private");
+    let label_public = crate::views::locale::tr("public");
+    let label_os = crate::views::locale::tr("OS");
     let content = format!(
         r#"{}{}
         <form method="POST" action="/bug_report" enctype="multipart/form-data">
@@ -2887,7 +3124,7 @@ pub fn render_bug_report_page(
                 <div class="widget-header widget-header-small">
                     <h4 class="widget-title lighter">
                         <i class="ace-icon fa fa-edit" aria-hidden="true"></i>
-                        Enter Issue Details
+                        {label_enter_issue_details}
                     </h4>
                 </div>
                 <div class="widget-body">
@@ -2895,118 +3132,118 @@ pub fn render_bug_report_page(
                         <div class="table-responsive">
                             <table class="form-table form-table-left">
                                 <tr>
-                                    <th class="category"><label for="project_id">Project</label></th>
+                                    <th class="category"><label for="project_id">{label_project}</label></th>
                                     <td class="input-col"><select id="project_id" name="project_id" data-reload-url="/bug_report_page">{}</select></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="category_id">Category</label></th>
+                                    <th class="category"><label for="category_id">{label_category}</label></th>
                                     <td class="input-col"><select id="category_id" name="category_id">{}</select></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="reproducibility">Reproducibility</label></th>
+                                    <th class="category"><label for="reproducibility">{label_reproducibility}</label></th>
                                     <td class="input-col">
                                         <select id="reproducibility" name="reproducibility">
-                                            <option value="10">always</option>
-                                            <option value="30">sometimes</option>
-                                            <option value="50">random</option>
-                                            <option value="70" selected>have not tried</option>
-                                            <option value="90">unable to reproduce</option>
-                                            <option value="100">N/A</option>
+                                            <option value="10">{i18n_always}</option>
+                                            <option value="30">{i18n_sometimes}</option>
+                                            <option value="50">{i18n_random}</option>
+                                            <option value="70" selected>{i18n_have_not_tried}</option>
+                                            <option value="90">{i18n_unable_to_reproduce}</option>
+                                            <option value="100">{i18n_n_a}</option>
                                         </select>
                                     </td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="severity">Severity</label></th>
+                                    <th class="category"><label for="severity">{label_severity}</label></th>
                                     <td class="input-col">
                                         <select id="severity" name="severity">
-                                            <option value="10">feature</option>
-                                            <option value="20">trivial</option>
-                                            <option value="30">text</option>
-                                            <option value="40">tweak</option>
-                                            <option value="50" selected>minor</option>
-                                            <option value="60">major</option>
-                                            <option value="70">crash</option>
-                                            <option value="80">block</option>
+                                            <option value="10">{i18n_feature}</option>
+                                            <option value="20">{i18n_trivial}</option>
+                                            <option value="30">{i18n_text}</option>
+                                            <option value="40">{i18n_tweak}</option>
+                                            <option value="50" selected>{i18n_minor}</option>
+                                            <option value="60">{i18n_major}</option>
+                                            <option value="70">{i18n_crash}</option>
+                                            <option value="80">{i18n_block}</option>
                                         </select>
                                     </td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="priority">Priority</label></th>
+                                    <th class="category"><label for="priority">{label_priority}</label></th>
                                     <td class="input-col">
                                         <select id="priority" name="priority">
-                                            <option value="10">none</option>
-                                            <option value="20">low</option>
-                                            <option value="30" selected>normal</option>
-                                            <option value="40">high</option>
-                                            <option value="50">urgent</option>
-                                            <option value="60">immediate</option>
+                                            <option value="10">{i18n_none}</option>
+                                            <option value="20">{i18n_low}</option>
+                                            <option value="30" selected>{i18n_normal}</option>
+                                            <option value="40">{i18n_high}</option>
+                                            <option value="50">{i18n_urgent}</option>
+                                            <option value="60">{i18n_immediate}</option>
                                         </select>
                                     </td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="platform">Platform</label></th>
+                                    <th class="category"><label for="platform">{label_platform}</label></th>
                                     <td class="input-col"><input type="text" id="platform" name="platform" placeholder="e.g. x86_64, arm64"></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="os">OS</label></th>
+                                    <th class="category"><label for="os">{label_os}</label></th>
                                     <td class="input-col"><input type="text" id="os" name="os" placeholder="e.g. Linux, macOS, Windows"></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="os_build">OS Version</label></th>
+                                    <th class="category"><label for="os_build">{label_os_version}</label></th>
                                     <td class="input-col"><input type="text" id="os_build" name="os_build" placeholder="e.g. 14.5, 22.04 LTS"></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="version">Product Version</label></th>
+                                    <th class="category"><label for="version">{label_product_version}</label></th>
                                     <td class="input-col"><select id="version" name="version">{}</select></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="build">Product Build</label></th>
+                                    <th class="category"><label for="build">{label_product_build}</label></th>
                                     <td class="input-col"><input type="text" id="build" name="build" placeholder="Product Build" class="input-w-220"></td>
                                 </tr>
                                 {}
                                 {}
                                 <tr>
-                                    <th class="category"><label for="due_date">Due Date</label></th>
+                                    <th class="category"><label for="due_date">{label_due_date}</label></th>
                                     <td class="input-col"><input type="date" id="due_date" name="due_date" class="input-w-220"></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><span class="required">*</span> <label for="summary">Summary</label></th>
+                                    <th class="category"><span class="required">*</span> <label for="summary">{label_issue_summary}</label></th>
                                     <td class="input-col"><input type="text" id="summary" name="summary" required></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><span class="required">*</span> <label for="description">Description</label></th>
+                                    <th class="category"><span class="required">*</span> <label for="description">{label_description}</label></th>
                                     <td class="input-col"><textarea id="description" name="description" rows="6"></textarea></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="steps_to_reproduce">Steps To Reproduce</label></th>
+                                    <th class="category"><label for="steps_to_reproduce">{label_steps_to_reproduce}</label></th>
                                     <td class="input-col"><textarea id="steps_to_reproduce" name="steps_to_reproduce" rows="4"></textarea></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="additional_information">Additional Information</label></th>
+                                    <th class="category"><label for="additional_information">{label_additional_information}</label></th>
                                     <td class="input-col"><textarea id="additional_information" name="additional_information" rows="4"></textarea></td>
                                 </tr>
                                 {}
                                 <tr>
-                                    <th class="category">Attach Files</th>
+                                    <th class="category">{label_attach_files}</th>
                                     <td class="input-col">{}</td>
                                 </tr>
                                 <tr>
-                                    <th class="category">View Status</th>
+                                    <th class="category">{label_view_status}</th>
                                     <td class="input-col">
                                         <label class="inline-label">
-                                            <input type="radio" name="view_state" value="10" checked> public
+                                            <input type="radio" name="view_state" value="10" checked> {label_public}
                                         </label>
                                         <label class="inline-label">
-                                            <input type="radio" name="view_state" value="50"> private
+                                            <input type="radio" name="view_state" value="50"> {label_private}
                                         </label>
                                     </td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="report_stay">Report Stay</label></th>
+                                    <th class="category"><label for="report_stay">{label_report_stay}</label></th>
                                     <td class="input-col">
                                         <label class="inline-label">
                                             <input type="checkbox" id="report_stay" name="report_stay" value="1"{}>
-                                            <span>Check to report more issues</span>
+                                            <span>{label_check_to_report_more_issues}</span>
                                         </label>
                                     </td>
                                 </tr>
@@ -3015,9 +3252,9 @@ pub fn render_bug_report_page(
                     </div>
                     <div class="widget-toolbox toolbox-split">
                         <button type="submit" class="btn btn-primary btn-white btn-round">
-                            <i class="fa fa-check" aria-hidden="true"></i> Submit Issue
+                            <i class="fa fa-check" aria-hidden="true"></i> {label_submit_issue}
                         </button>
-                        <span class="required">* required</span>
+                        <span class="required">{label_required}</span>
                     </div>
                 </div>
             </div>
@@ -3031,7 +3268,27 @@ pub fn render_bug_report_page(
         assign_to_row,
         cf_rows_html,
         dropzone_html,
-        if report_stay { " checked" } else { "" }
+        if report_stay { " checked" } else { "" },
+        i18n_always = crate::views::locale::tr("always"),
+        i18n_sometimes = crate::views::locale::tr("sometimes"),
+        i18n_random = crate::views::locale::tr("random"),
+        i18n_have_not_tried = crate::views::locale::tr("have not tried"),
+        i18n_unable_to_reproduce = crate::views::locale::tr("unable to reproduce"),
+        i18n_n_a = crate::views::locale::tr("N/A"),
+        i18n_feature = crate::views::locale::tr("feature"),
+        i18n_trivial = crate::views::locale::tr("trivial"),
+        i18n_text = crate::views::locale::tr("text"),
+        i18n_tweak = crate::views::locale::tr("tweak"),
+        i18n_minor = crate::views::locale::tr("minor"),
+        i18n_major = crate::views::locale::tr("major"),
+        i18n_crash = crate::views::locale::tr("crash"),
+        i18n_block = crate::views::locale::tr("block"),
+        i18n_none = crate::views::locale::tr("none"),
+        i18n_low = crate::views::locale::tr("low"),
+        i18n_normal = crate::views::locale::tr("normal"),
+        i18n_high = crate::views::locale::tr("high"),
+        i18n_urgent = crate::views::locale::tr("urgent"),
+        i18n_immediate = crate::views::locale::tr("immediate"),
     );
 
     render_layout("Report Issue", ctx, layout_flash, &content)
@@ -3045,26 +3302,47 @@ pub fn render_status_change_form(
     versions: &[ProjectVersion],
     categories: &[Category],
 ) -> String {
+    render_status_change_form_with_workflow(
+        bug,
+        effective_access,
+        custom_fields,
+        cf_values,
+        versions,
+        categories,
+        &crate::models::WorkflowThresholds::default(),
+        &crate::models::WorkflowTransitions::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_status_change_form_with_workflow(
+    bug: &Bug,
+    effective_access: i32,
+    custom_fields: &[CustomField],
+    cf_values: &[CustomFieldValue],
+    versions: &[ProjectVersion],
+    categories: &[Category],
+    thresholds: &crate::models::WorkflowThresholds,
+    transitions: &crate::models::WorkflowTransitions,
+) -> String {
     let mut status_opts = String::new();
-    for (code, name) in [
-        (10, "new"),
-        (20, "feedback"),
-        (30, "acknowledged"),
-        (40, "confirmed"),
-        (50, "assigned"),
-        (80, "resolved"),
-        (90, "closed"),
-    ] {
-        if code == 80 && effective_access < 55 {
-            continue;
+    for &(code, name) in crate::models::ALL_STATUSES {
+        let is_current = bug.status == code;
+        if !is_current {
+            if !transitions.is_transition_allowed(bug.status, code) {
+                continue;
+            }
+            let min_acc = transitions.min_access_for_status(bug.status, code, thresholds);
+            if effective_access < min_acc {
+                continue;
+            }
         }
-        if code == 90 && effective_access < 70 {
-            continue;
-        }
-        let sel = if bug.status == code { "selected" } else { "" };
+        let sel = if is_current { "selected" } else { "" };
         status_opts.push_str(&format!(
             r#"<option value="{}" {}>{}</option>"#,
-            code, sel, name
+            code,
+            sel,
+            crate::views::locale::tr(name)
         ));
     }
 
@@ -3087,7 +3365,9 @@ pub fn render_status_change_form(
         };
         res_opts.push_str(&format!(
             r#"<option value="{}" {}>{}</option>"#,
-            code, sel, name
+            code,
+            sel,
+            crate::views::locale::tr(name)
         ));
     }
 
@@ -3143,25 +3423,33 @@ pub fn render_status_change_form(
 
     format!(
         r#"<form method="POST" action="/bug_change_status/{}" class="inline-flex gap-1.5 items-center flex-wrap">
-            <label class="m-0 text-xs font-bold text-[#555]">Status: <select name="new_status" title="Status" class="!w-auto font-normal">{}</select></label>
-            <label class="m-0 text-xs font-bold text-[#555]">Resolution: <select name="resolution" title="Resolution" class="!w-auto font-normal">{}</select></label>
-            <input type="text" name="note" placeholder="Optional status note" class="!w-[150px]">
+            <label class="m-0 text-xs font-bold text-[#555]">{i18n_status} <select name="new_status" title="Status" class="!w-auto font-normal">{}</select></label>
+            <label class="m-0 text-xs font-bold text-[#555]">{i18n_resolution} <select name="resolution" title="Resolution" class="!w-auto font-normal">{}</select></label>
+            <input type="text" name="note" placeholder="{note_placeholder}" class="!w-[150px]">
             {}
-            <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-exchange" aria-hidden="true"></i> Change Status</button>
+            <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-exchange" aria-hidden="true"></i> {i18n_change_status}</button>
         </form>"#,
-        bug.id, status_opts, res_opts, cf_inputs
+        bug.id,
+        status_opts,
+        res_opts,
+        cf_inputs,
+        i18n_status = crate::views::locale::tr("Status:"),
+        i18n_resolution = crate::views::locale::tr("Resolution:"),
+        note_placeholder = crate::views::locale::tr("Optional status note"),
+        i18n_change_status = crate::views::locale::tr("Change Status"),
     )
 }
 
 pub fn render_dropzone_html(id_suffix: &str, prompt: &str) -> String {
     let id = html_escape(id_suffix);
-    let prompt = html_escape(prompt);
+    let prompt = html_escape(crate::views::locale::tr(prompt));
     format!(
         r#"<div id="dropzone-{id}" class="mantis-dropzone" data-dropzone data-dropzone-input="file-input-{id}" data-dropzone-list="file-list-{id}">
             <input type="file" name="file" id="file-input-{id}" class="mantis-dropzone-input" multiple>
-            <p class="mantis-dropzone-prompt">{prompt} <span class="mantis-dropzone-browse">browse</span></p>
+            <p class="mantis-dropzone-prompt">{prompt} <span class="mantis-dropzone-browse">{i18n_browse}</span></p>
             <div id="file-list-{id}" class="mantis-dropzone-list"></div>
-        </div>"#
+        </div>"#,
+        i18n_browse = crate::views::locale::tr("browse"),
     )
 }
 
@@ -3171,16 +3459,21 @@ pub fn render_upload_form_html(bug_id: i64) -> String {
         r#"<form method="POST" action="/bug_file_add/{}" enctype="multipart/form-data" class="mt-2.5">
             {}
             <div class="mt-2">
-                <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-upload" aria-hidden="true"></i> Upload Files</button>
+                <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-upload" aria-hidden="true"></i> {i18n_upload_files}</button>
             </div>
         </form>"#,
-        bug_id, dropzone
+        bug_id,
+        dropzone,
+        i18n_upload_files = crate::views::locale::tr("Upload Files"),
     )
 }
 
 pub fn render_monitors_html(monitors: &[User], bug_id: i64) -> String {
     if monitors.is_empty() {
-        return "<p>No users monitoring this issue.</p>".to_string();
+        return format!(
+            "<p>{}</p>",
+            crate::views::locale::tr("No users monitoring this issue.")
+        );
     }
     let mut out = String::from(r#"<div class="monitor-pill-list">"#);
     for m in monitors {
@@ -3215,9 +3508,10 @@ pub fn render_monitor_form_html(bug_id: i64) -> String {
     format!(
         r#"<form method="POST" action="/bug_monitor_add/{}" class="mt-2.5 flex gap-2 items-center flex-wrap">
             <input type="text" name="username" placeholder="Username" class="!max-w-[200px]" required>
-            <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-user-plus" aria-hidden="true"></i> Add Monitor</button>
+            <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-user-plus" aria-hidden="true"></i> {i18n_add_monitor}</button>
         </form>"#,
-        bug_id
+        bug_id,
+        i18n_add_monitor = crate::views::locale::tr("Add Monitor"),
     )
 }
 
@@ -3243,10 +3537,11 @@ pub fn render_file_preview_html(
     } else if let Some(text) = text_content {
         format!(
             r#"<details class="mt-1.5">
-                <summary class="cursor-pointer text-[#0052cc] text-xs">Preview</summary>
+                <summary class="cursor-pointer text-[#0052cc] text-xs">{i18n_preview}</summary>
                 <pre class="file-preview-pre">{}</pre>
             </details>"#,
-            html_escape(text)
+            html_escape(text),
+            i18n_preview = crate::views::locale::tr("Preview"),
         )
     } else {
         String::new()
@@ -3255,7 +3550,11 @@ pub fn render_file_preview_html(
 
 pub fn render_reminder_badge(note_type: i32) -> &'static str {
     if note_type == 1 {
-        r#" <span class="badge badge-reminder">Reminder</span>"#
+        if crate::views::locale::language() == "vi" {
+            r#" <span class="badge badge-reminder">Lời nhắc</span>"#
+        } else {
+            r#" <span class="badge badge-reminder">Reminder</span>"#
+        }
     } else {
         ""
     }
@@ -3325,8 +3624,8 @@ fn render_collapsible_widget_box(
         id_attr = id_attr,
         wid = html_escape(widget_id),
         icon = html_escape(icon_class),
-        title = html_escape(title),
-        title_attr = html_escape(title),
+        title = html_escape(crate::views::locale::tr(title)),
+        title_attr = html_escape(crate::views::locale::tr(title)),
         extra_toolbar = extra_toolbar_html,
         body = body_html,
         toolbox = toolbox
@@ -3348,17 +3647,58 @@ pub fn render_bug_action_toolbar(
     versions: &[ProjectVersion],
     cats: &[Category],
 ) -> String {
+    render_bug_action_toolbar_with_workflow(
+        bug,
+        eff,
+        current_user_id,
+        handler_name,
+        users,
+        is_monitoring,
+        can_clone,
+        can_move,
+        custom_fields,
+        cf_values,
+        versions,
+        cats,
+        &crate::models::WorkflowThresholds::default(),
+        &crate::models::WorkflowTransitions::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_bug_action_toolbar_with_workflow(
+    bug: &Bug,
+    eff: i32,
+    current_user_id: i64,
+    handler_name: &str,
+    users: &[User],
+    is_monitoring: bool,
+    can_clone: bool,
+    can_move: bool,
+    custom_fields: &[CustomField],
+    cf_values: &[CustomFieldValue],
+    versions: &[ProjectVersion],
+    cats: &[Category],
+    thresholds: &crate::models::WorkflowThresholds,
+    transitions: &crate::models::WorkflowTransitions,
+) -> String {
     let mut actions_html = String::new();
-    let can_edit = eff >= 40 || (eff >= 25 && bug.reporter_id == current_user_id);
+    let can_edit = eff >= thresholds.update_bug
+        || (eff >= thresholds.report_bug && bug.reporter_id == current_user_id);
     if can_edit {
         actions_html.push_str(&format!(
-            r#"<a class="btn btn-primary btn-white btn-round btn-sm" href="/update_bug_page/{}"><i class="fa fa-pencil" aria-hidden="true"></i> Edit</a>"#,
+            r#"<a class="btn btn-primary btn-white btn-round btn-sm" href="/update_bug_page/{}"><i class="fa fa-pencil" aria-hidden="true"></i> {i18n_edit}</a>"#,
             bug.id
-        ));
+        ,
+        i18n_edit = crate::views::locale::tr("Edit"),
+));
     }
 
-    if eff >= 55 {
-        let mut user_opts = String::from(r#"<option value="0">(Unassigned)</option>"#);
+    if eff >= thresholds.assign_bug {
+        let mut user_opts = format!(
+            r#"<option value="0">({})</option>"#,
+            crate::views::locale::tr("Unassigned")
+        );
         let mut found_handler = bug.handler_id <= 0;
         for u in users {
             let sel = if u.id == bug.handler_id {
@@ -3384,35 +3724,49 @@ pub fn render_bug_action_toolbar(
         actions_html.push_str(&format!(
             r#"<form method="POST" action="/bug_assign/{}" class="inline-flex-form">
                 <select name="handler_id" class="select-auto">{}</select>
-                <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-user" aria-hidden="true"></i> Assign To</button>
+                <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-user" aria-hidden="true"></i> {i18n_assign_to}</button>
             </form>"#,
             bug.id, user_opts
-        ));
+        ,
+        i18n_assign_to = crate::views::locale::tr("Assign To"),
+));
     }
 
-    if eff >= 40 {
-        let status_form =
-            render_status_change_form(bug, eff, custom_fields, cf_values, versions, cats);
+    if eff >= thresholds.update_bug_status {
+        let status_form = render_status_change_form_with_workflow(
+            bug,
+            eff,
+            custom_fields,
+            cf_values,
+            versions,
+            cats,
+            thresholds,
+            transitions,
+        );
         actions_html.push_str(&status_form);
     }
 
     if is_monitoring {
         actions_html.push_str(&format!(
             r#"<form method="POST" action="/bug_monitor_delete/{}" class="inline-form">
-                <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-eye-slash" aria-hidden="true"></i> End Monitoring</button>
+                <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-eye-slash" aria-hidden="true"></i> {i18n_end_monitoring}</button>
             </form>"#,
             bug.id
-        ));
-    } else {
+        ,
+        i18n_end_monitoring = crate::views::locale::tr("End Monitoring"),
+));
+    } else if eff >= thresholds.monitor_bug {
         actions_html.push_str(&format!(
             r#"<form method="POST" action="/bug_monitor_add/{}" class="inline-form">
-                <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-eye" aria-hidden="true"></i> Monitor</button>
+                <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-eye" aria-hidden="true"></i> {i18n_monitor}</button>
             </form>"#,
             bug.id
-        ));
+        ,
+        i18n_monitor = crate::views::locale::tr("Monitor"),
+));
     }
 
-    if eff >= 70 {
+    if eff >= thresholds.set_bug_sticky {
         let (stick_label, stick_cls) = if bug.sticky == 1 {
             ("Unstick", "btn btn-warning btn-white btn-round btn-sm")
         } else {
@@ -3428,19 +3782,25 @@ pub fn render_bug_action_toolbar(
 
     if can_clone {
         actions_html.push_str(&format!(
-            r#"<a class="btn btn-white btn-round btn-sm" href="/bug_clone_page/{}"><i class="fa fa-clone" aria-hidden="true"></i> Clone</a>"#,
+            r#"<a class="btn btn-white btn-round btn-sm" href="/bug_clone_page/{}"><i class="fa fa-clone" aria-hidden="true"></i> {i18n_clone}</a>"#,
             bug.id
-        ));
+        ,
+        i18n_clone = crate::views::locale::tr("Clone"),
+));
     }
 
     if can_move {
         actions_html.push_str(&format!(
-            r#"<a class="btn btn-white btn-round btn-sm" href="/bug_move_page/{}"><i class="fa fa-arrows" aria-hidden="true"></i> Move</a>"#,
+            r#"<a class="btn btn-white btn-round btn-sm" href="/bug_move_page/{}"><i class="fa fa-arrows" aria-hidden="true"></i> {i18n_move}</a>"#,
             bug.id
-        ));
+        ,
+        i18n_move = crate::views::locale::tr("Move"),
+));
     }
 
-    if eff >= 70 && bug.status < 90 {
+    let can_close = eff >= transitions.min_access_for_status(bug.status, 90, thresholds)
+        && transitions.is_transition_allowed(bug.status, 90);
+    if can_close && bug.status < 90 {
         let close_res = if bug.resolution > 10 {
             bug.resolution
         } else {
@@ -3450,24 +3810,30 @@ pub fn render_bug_action_toolbar(
             r#"<form method="POST" action="/bug_change_status/{}" class="inline-form" data-confirm="Close this issue?">
                 <input type="hidden" name="new_status" value="90">
                 <input type="hidden" name="resolution" value="{}">
-                <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-check-square-o" aria-hidden="true"></i> Close</button>
+                <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-check-square-o" aria-hidden="true"></i> {i18n_close}</button>
             </form>"#,
             bug.id, close_res
-        ));
+        ,
+        i18n_close = crate::views::locale::tr("Close"),
+));
     }
 
     actions_html.push_str(&format!(
-        r#"<a class="btn btn-white btn-round btn-sm" href="/bug_revision_view_page/{}"><i class="fa fa-history" aria-hidden="true"></i> Revisions</a>"#,
+        r#"<a class="btn btn-white btn-round btn-sm" href="/bug_revision_view_page/{}"><i class="fa fa-history" aria-hidden="true"></i> {i18n_revisions}</a>"#,
         bug.id
-    ));
+    ,
+        i18n_revisions = crate::views::locale::tr("Revisions"),
+));
 
-    if eff >= 70 {
+    if eff >= thresholds.delete_bug {
         actions_html.push_str(&format!(
             r#"<form method="POST" action="/bug_delete/{}" class="inline-form" data-confirm="Delete this issue? This action cannot be undone.">
-                <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> Delete Issue</button>
+                <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> {i18n_delete_issue}</button>
             </form>"#,
             bug.id
-        ));
+        ,
+        i18n_delete_issue = crate::views::locale::tr("Delete Issue"),
+));
     }
 
     actions_html
@@ -3478,15 +3844,26 @@ pub fn render_bugnote_add_form(bug_id: i64, eff: i32) -> String {
         return String::new();
     }
     let priv_opt = if eff >= 55 {
-        r#"<option value="50">private</option>"#
+        if crate::views::locale::language() == "vi" {
+            r#"<option value="50">riêng tư</option>"#
+        } else {
+            r#"<option value="50">private</option>"#
+        }
     } else {
         ""
     };
     let time_row = if eff >= 55 {
-        r#"<tr>
+        if crate::views::locale::language() == "vi" {
+            r#"<tr>
+                <th class="category">Thời gian (giờ:phút hoặc số phút)</th>
+                <td class="input-col"><input type="text" name="time_tracking" placeholder="00:00 or minutes" class="input-w-160"></td>
+            </tr>"#
+        } else {
+            r#"<tr>
                 <th class="category">Time Tracking (HH:MM or mins)</th>
                 <td class="input-col"><input type="text" name="time_tracking" placeholder="00:00 or minutes" class="input-w-160"></td>
             </tr>"#
+        }
     } else {
         ""
     };
@@ -3495,14 +3872,14 @@ pub fn render_bugnote_add_form(bug_id: i64, eff: i32) -> String {
                 <div class="table-responsive">
                     <table class="form-table form-table-left">
                         <tr>
-                            <th class="category">Note</th>
+                            <th class="category">{i18n_note}</th>
                             <td class="input-col"><textarea name="note" rows="5" required></textarea></td>
                         </tr>
                         <tr>
-                            <th class="category">View Status</th>
+                            <th class="category">{i18n_view_status}</th>
                             <td class="input-col">
                                 <select name="view_state" class="select-auto">
-                                    <option value="10">public</option>
+                                    <option value="10">{i18n_public}</option>
                                     {}
                                 </select>
                             </td>
@@ -3511,10 +3888,16 @@ pub fn render_bugnote_add_form(bug_id: i64, eff: i32) -> String {
                     </table>
                 </div>
                 <div class="widget-toolbox mt-8">
-                    <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-comment" aria-hidden="true"></i> Add Note</button>
+                    <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-comment" aria-hidden="true"></i> {i18n_add_note}</button>
                 </div>
             </form>"#,
-        bug_id, priv_opt, time_row
+        bug_id,
+        priv_opt,
+        time_row,
+        i18n_note = crate::views::locale::tr("Note"),
+        i18n_view_status = crate::views::locale::tr("View Status"),
+        i18n_public = crate::views::locale::tr("public"),
+        i18n_add_note = crate::views::locale::tr("Add Note"),
     )
 }
 
@@ -3602,7 +3985,11 @@ pub fn render_view_bug_page(
     let due_date_html = if bug.due_date > 0 {
         let d = format_date(bug.due_date);
         let overdue = if bug.status < 80 && bug.due_date < now {
-            r#" <span class="badge badge-danger badge-overdue">Overdue</span>"#
+            if crate::views::locale::language() == "vi" {
+                r#" <span class="badge badge-danger badge-overdue">Quá hạn</span>"#
+            } else {
+                r#" <span class="badge badge-danger badge-overdue">Overdue</span>"#
+            }
         } else {
             ""
         };
@@ -3626,13 +4013,15 @@ pub fn render_view_bug_page(
     let mut jump_toolbar = String::new();
     if eff >= crate::models::ACCESS_DEVELOPER {
         jump_toolbar.push_str(&format!(
-            r#"<a class="btn btn-white btn-round btn-sm" href="/bug_reminder_page/{}"><i class="fa fa-bell" aria-hidden="true"></i> Send a Reminder</a>"#,
+            r#"<a class="btn btn-white btn-round btn-sm" href="/bug_reminder_page/{}"><i class="fa fa-bell" aria-hidden="true"></i> {i18n_send_a_reminder}</a>"#,
             bug.id
-        ));
+        ,
+        i18n_send_a_reminder = crate::views::locale::tr("Send a Reminder"),
+));
     }
-    jump_toolbar.push_str(
-        r##"<a class="btn btn-white btn-round btn-sm" href="#bugnotes"><i class="fa fa-comments" aria-hidden="true"></i> Jump to Notes</a>
-        <a class="btn btn-white btn-round btn-sm" href="#history"><i class="fa fa-history" aria-hidden="true"></i> Jump to History</a>"##,
+    jump_toolbar.push_str(&format!(
+        r##"<a class="btn btn-white btn-round btn-sm" href="#bugnotes"><i class="fa fa-comments" aria-hidden="true"></i> {notes_jump}</a>
+        <a class="btn btn-white btn-round btn-sm" href="#history"><i class="fa fa-history" aria-hidden="true"></i> {history_jump}</a>"##,notes_jump=crate::views::locale::tr("Jump to Notes"),history_jump=crate::views::locale::tr("Jump to History")),
     );
 
     let details_body = format!(
@@ -3641,11 +4030,11 @@ pub fn render_view_bug_page(
                 <thead>
                     <tr class="bug-header">
                         <th class="category">ID</th>
-                        <th class="category">Project</th>
-                        <th class="category">Category</th>
-                        <th class="category">View Status</th>
-                        <th class="category">Date Submitted</th>
-                        <th class="category">Last Update</th>
+                        <th class="category">{i18n_project}</th>
+                        <th class="category">{i18n_category}</th>
+                        <th class="category">{i18n_view_status}</th>
+                        <th class="category">{i18n_date_submitted}</th>
+                        <th class="category">{i18n_last_update}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -3659,66 +4048,66 @@ pub fn render_view_bug_page(
                     </tr>
                     <tr class="spacer-row"><td colspan="6"></td></tr>
                     <tr>
-                        <th class="category">Reporter</th>
+                        <th class="category">{i18n_reporter}</th>
                         <td class="input-col">{}</td>
-                        <th class="category">Assigned To</th>
+                        <th class="category">{i18n_assigned_to}</th>
                         <td class="input-col">{}</td>
-                        <th class="category">Due Date</th>
-                        <td class="input-col">{}</td>
-                    </tr>
-                    <tr>
-                        <th class="category">Priority</th>
-                        <td class="input-col">{}</td>
-                        <th class="category">Severity</th>
-                        <td class="input-col">{}</td>
-                        <th class="category">Reproducibility</th>
+                        <th class="category">{i18n_due_date}</th>
                         <td class="input-col">{}</td>
                     </tr>
                     <tr>
-                        <th class="category">Status</th>
+                        <th class="category">{i18n_priority}</th>
                         <td class="input-col">{}</td>
-                        <th class="category">Resolution</th>
+                        <th class="category">{i18n_severity}</th>
+                        <td class="input-col">{}</td>
+                        <th class="category">{i18n_reproducibility}</th>
+                        <td class="input-col">{}</td>
+                    </tr>
+                    <tr>
+                        <th class="category">{i18n_status}</th>
+                        <td class="input-col">{}</td>
+                        <th class="category">{i18n_resolution}</th>
                         <td class="input-col" colspan="3">{}</td>
                     </tr>
                     <tr>
-                        <th class="category">Platform</th>
+                        <th class="category">{i18n_platform}</th>
                         <td class="input-col">{}</td>
-                        <th class="category">OS</th>
+                        <th class="category">{i18n_os}</th>
                         <td class="input-col">{}</td>
-                        <th class="category">OS Version</th>
-                        <td class="input-col">{}</td>
-                    </tr>
-                    <tr>
-                        <th class="category">Product Version</th>
-                        <td class="input-col">{}</td>
-                        <th class="category">Target Version</th>
-                        <td class="input-col">{}</td>
-                        <th class="category">Fixed in Version</th>
+                        <th class="category">{i18n_os_version}</th>
                         <td class="input-col">{}</td>
                     </tr>
                     <tr>
-                        <th class="category">Product Build</th>
+                        <th class="category">{i18n_product_version}</th>
+                        <td class="input-col">{}</td>
+                        <th class="category">{i18n_target_version}</th>
+                        <td class="input-col">{}</td>
+                        <th class="category">{i18n_fixed_in_version}</th>
+                        <td class="input-col">{}</td>
+                    </tr>
+                    <tr>
+                        <th class="category">{i18n_product_build}</th>
                         <td class="input-col" colspan="5">{}</td>
                     </tr>
                     <tr class="spacer-row"><td colspan="6"></td></tr>
                     <tr>
-                        <th class="category">Summary</th>
+                        <th class="category">{i18n_summary}</th>
                         <td class="input-col" colspan="5"><strong>{:07}: {}</strong>{}</td>
                     </tr>
                     <tr>
-                        <th class="category">Description</th>
+                        <th class="category">{i18n_description}</th>
                         <td class="input-col" colspan="5">{}</td>
                     </tr>
                     <tr>
-                        <th class="category">Steps To Reproduce</th>
+                        <th class="category">{i18n_steps_to_reproduce}</th>
                         <td class="input-col" colspan="5">{}</td>
                     </tr>
                     <tr>
-                        <th class="category">Additional Information</th>
+                        <th class="category">{i18n_additional_information}</th>
                         <td class="input-col" colspan="5">{}</td>
                     </tr>
                     <tr>
-                        <th class="category">Tags</th>
+                        <th class="category">{i18n_tags}</th>
                         <td class="input-col" colspan="5">{}</td>
                     </tr>
                     {}
@@ -3730,7 +4119,7 @@ pub fn render_view_bug_page(
         sticky_badge,
         html_escape(proj_name),
         html_escape(cat_name),
-        html_escape(view_state_str),
+        html_escape(crate::views::locale::tr(view_state_str)),
         format_timestamp(bug.date_submitted),
         format_timestamp(bug.last_updated),
         html_escape(reporter_name),
@@ -3755,14 +4144,43 @@ pub fn render_view_bug_page(
         render_formatted_block(&full.steps_to_reproduce, format_ctx),
         render_formatted_block(&full.additional_information, format_ctx),
         tags_html,
-        cf_rows_html
+        cf_rows_html,
+        i18n_project = crate::views::locale::tr("Project"),
+        i18n_category = crate::views::locale::tr("Category"),
+        i18n_view_status = crate::views::locale::tr("View Status"),
+        i18n_date_submitted = crate::views::locale::tr("Date Submitted"),
+        i18n_last_update = crate::views::locale::tr("Last Update"),
+        i18n_reporter = crate::views::locale::tr("Reporter"),
+        i18n_assigned_to = crate::views::locale::tr("Assigned To"),
+        i18n_due_date = crate::views::locale::tr("Due Date"),
+        i18n_priority = crate::views::locale::tr("Priority"),
+        i18n_severity = crate::views::locale::tr("Severity"),
+        i18n_reproducibility = crate::views::locale::tr("Reproducibility"),
+        i18n_status = crate::views::locale::tr("Status"),
+        i18n_resolution = crate::views::locale::tr("Resolution"),
+        i18n_platform = crate::views::locale::tr("Platform"),
+        i18n_os = crate::views::locale::tr("OS"),
+        i18n_os_version = crate::views::locale::tr("OS Version"),
+        i18n_product_version = crate::views::locale::tr("Product Version"),
+        i18n_target_version = crate::views::locale::tr("Target Version"),
+        i18n_fixed_in_version = crate::views::locale::tr("Fixed in Version"),
+        i18n_product_build = crate::views::locale::tr("Product Build"),
+        i18n_summary = crate::views::locale::tr("Issue Summary"),
+        i18n_description = crate::views::locale::tr("Description"),
+        i18n_steps_to_reproduce = crate::views::locale::tr("Steps To Reproduce"),
+        i18n_additional_information = crate::views::locale::tr("Additional Information"),
+        i18n_tags = crate::views::locale::tr("Tags"),
     );
 
     let details_box = render_collapsible_widget_box(
         "view_bug_details",
         None,
         "fa-bars",
-        &format!("View Issue Details [#{:07}]", bug.id),
+        &format!(
+            "{} [#{:07}]",
+            crate::views::locale::tr("View Issue Details"),
+            bug.id
+        ),
         &jump_toolbar,
         &details_body,
         Some(actions_html),
@@ -3863,7 +4281,12 @@ pub fn render_view_bug_page(
         history_box
     );
 
-    render_layout(&format!("Issue #{:07}", bug.id), ctx, flash_msg, &content)
+    render_layout(
+        &format!("{} #{:07}", crate::views::locale::tr("Issue"), bug.id),
+        ctx,
+        flash_msg,
+        &content,
+    )
 }
 
 fn render_version_select_options(
@@ -3871,8 +4294,9 @@ fn render_version_select_options(
     current_value: &str,
     unreleased_only: bool,
 ) -> String {
+    let none_label = crate::views::locale::tr("(none)");
     let mut out = format!(
-        r#"<option value="" {}>(none)</option>"#,
+        r#"<option value="" {}>{none_label}</option>"#,
         if current_value.is_empty() {
             "selected"
         } else {
@@ -3935,6 +4359,8 @@ pub fn render_update_bug_page(
     let fixed_ver_opts = render_version_select_options(versions, &bug.fixed_in_version, false);
     let target_ver_opts = render_version_select_options(versions, &bug.target_version, true);
 
+    let required_caption = crate::views::locale::tr("* required");
+    let update_caption = crate::views::locale::tr("Update Issue");
     let content = format!(
         r#"<form method="POST" action="/update_bug/{}">
             <input type="hidden" name="last_updated" value="{}">
@@ -3942,10 +4368,10 @@ pub fn render_update_bug_page(
                 <div class="widget-header widget-header-small">
                     <h4 class="widget-title lighter">
                         <i class="ace-icon fa fa-pencil" aria-hidden="true"></i>
-                        Update Issue #{:07}
+                        {update_caption} #{:07}
                     </h4>
                     <div class="widget-toolbar">
-                        <a class="btn btn-white btn-round btn-sm" href="/view_bug_page/{}"><i class="fa fa-arrow-left" aria-hidden="true"></i> Back To Issue</a>
+                        <a class="btn btn-white btn-round btn-sm" href="/view_bug_page/{}"><i class="fa fa-arrow-left" aria-hidden="true"></i> {i18n_back_to_issue}</a>
                     </div>
                 </div>
                 <div class="widget-body">
@@ -3953,105 +4379,105 @@ pub fn render_update_bug_page(
                         <div class="table-responsive">
                             <table class="form-table form-table-left">
                                 <tr>
-                                    <th class="category"><label for="category_id">Category</label></th>
+                                    <th class="category"><label for="category_id">{i18n_category}</label></th>
                                     <td class="input-col"><select id="category_id" name="category_id">{}</select></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="priority">Priority</label></th>
+                                    <th class="category"><label for="priority">{i18n_priority}</label></th>
                                     <td class="input-col">
                                         <select id="priority" name="priority">
-                                            <option value="10" {}>none</option>
-                                            <option value="20" {}>low</option>
-                                            <option value="30" {}>normal</option>
-                                            <option value="40" {}>high</option>
-                                            <option value="50" {}>urgent</option>
-                                            <option value="60" {}>immediate</option>
+                                            <option value="10" {}>{i18n_none}</option>
+                                            <option value="20" {}>{i18n_low}</option>
+                                            <option value="30" {}>{i18n_normal}</option>
+                                            <option value="40" {}>{i18n_high}</option>
+                                            <option value="50" {}>{i18n_urgent}</option>
+                                            <option value="60" {}>{i18n_immediate}</option>
                                         </select>
                                     </td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="severity">Severity</label></th>
+                                    <th class="category"><label for="severity">{i18n_severity}</label></th>
                                     <td class="input-col">
                                         <select id="severity" name="severity">
-                                            <option value="10" {}>feature</option>
-                                            <option value="20" {}>trivial</option>
-                                            <option value="30" {}>text</option>
-                                            <option value="40" {}>tweak</option>
-                                            <option value="50" {}>minor</option>
-                                            <option value="60" {}>major</option>
-                                            <option value="70" {}>crash</option>
-                                            <option value="80" {}>block</option>
+                                            <option value="10" {}>{i18n_feature}</option>
+                                            <option value="20" {}>{i18n_trivial}</option>
+                                            <option value="30" {}>{i18n_text}</option>
+                                            <option value="40" {}>{i18n_tweak}</option>
+                                            <option value="50" {}>{i18n_minor}</option>
+                                            <option value="60" {}>{i18n_major}</option>
+                                            <option value="70" {}>{i18n_crash}</option>
+                                            <option value="80" {}>{i18n_block}</option>
                                         </select>
                                     </td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="reproducibility">Reproducibility</label></th>
+                                    <th class="category"><label for="reproducibility">{i18n_reproducibility}</label></th>
                                     <td class="input-col">
                                         <select id="reproducibility" name="reproducibility">
-                                            <option value="10" {}>always</option>
-                                            <option value="30" {}>sometimes</option>
-                                            <option value="50" {}>random</option>
-                                            <option value="70" {}>have not tried</option>
-                                            <option value="90" {}>unable to reproduce</option>
-                                            <option value="100" {}>N/A</option>
+                                            <option value="10" {}>{i18n_always}</option>
+                                            <option value="30" {}>{i18n_sometimes}</option>
+                                            <option value="50" {}>{i18n_random}</option>
+                                            <option value="70" {}>{i18n_have_not_tried}</option>
+                                            <option value="90" {}>{i18n_unable_to_reproduce}</option>
+                                            <option value="100" {}>{i18n_n_a}</option>
                                         </select>
                                     </td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="version">Product Version</label></th>
+                                    <th class="category"><label for="version">{i18n_product_version}</label></th>
                                     <td class="input-col"><select id="version" name="version">{}</select></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="fixed_in_version">Fixed in Version</label></th>
+                                    <th class="category"><label for="fixed_in_version">{i18n_fixed_in_version}</label></th>
                                     <td class="input-col"><select id="fixed_in_version" name="fixed_in_version">{}</select></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="target_version">Target Version</label></th>
+                                    <th class="category"><label for="target_version">{i18n_target_version}</label></th>
                                     <td class="input-col"><select id="target_version" name="target_version">{}</select></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="platform">Platform</label></th>
+                                    <th class="category"><label for="platform">{i18n_platform}</label></th>
                                     <td class="input-col"><input type="text" id="platform" name="platform" value="{}"></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="os">OS</label></th>
+                                    <th class="category"><label for="os">{i18n_os}</label></th>
                                     <td class="input-col"><input type="text" id="os" name="os" value="{}"></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="os_build">OS Version</label></th>
+                                    <th class="category"><label for="os_build">{i18n_os_version}</label></th>
                                     <td class="input-col"><input type="text" id="os_build" name="os_build" value="{}"></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="build">Product Build</label></th>
+                                    <th class="category"><label for="build">{i18n_product_build}</label></th>
                                     <td class="input-col"><input type="text" id="build" name="build" value="{}"></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="due_date">Due Date</label></th>
+                                    <th class="category"><label for="due_date">{i18n_due_date}</label></th>
                                     <td class="input-col"><input type="date" id="due_date" name="due_date" value="{}"></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="view_state">View Status</label></th>
+                                    <th class="category"><label for="view_state">{i18n_view_status}</label></th>
                                     <td class="input-col">
                                         <select id="view_state" name="view_state">
-                                            <option value="10" {}>public</option>
-                                            <option value="50" {}>private</option>
+                                            <option value="10" {}>{i18n_public}</option>
+                                            <option value="50" {}>{i18n_private}</option>
                                         </select>
                                     </td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><span class="required">*</span> <label for="summary">Summary</label></th>
+                                    <th class="category"><span class="required">*</span> <label for="summary">{i18n_summary}</label></th>
                                     <td class="input-col"><input type="text" id="summary" name="summary" value="{}" required></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="description">Description</label></th>
+                                    <th class="category"><label for="description">{i18n_description}</label></th>
                                     <td class="input-col"><textarea id="description" name="description" rows="6">{}</textarea></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="steps_to_reproduce">Steps To Reproduce</label></th>
+                                    <th class="category"><label for="steps_to_reproduce">{i18n_steps_to_reproduce}</label></th>
                                     <td class="input-col"><textarea id="steps_to_reproduce" name="steps_to_reproduce" rows="4">{}</textarea></td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="additional_information">Additional Information</label></th>
+                                    <th class="category"><label for="additional_information">{i18n_additional_information}</label></th>
                                     <td class="input-col"><textarea id="additional_information" name="additional_information" rows="4">{}</textarea></td>
                                 </tr>
                                 {}
@@ -4060,10 +4486,10 @@ pub fn render_update_bug_page(
                     </div>
                     <div class="widget-toolbox toolbox-split">
                         <div class="flex gap-2 items-center">
-                            <button type="submit" class="btn btn-primary btn-white btn-round"><i class="fa fa-check" aria-hidden="true"></i> Update Information</button>
-                            <a href="/view_bug_page/{}" class="btn btn-white btn-round">Back To Issue</a>
+                            <button type="submit" class="btn btn-primary btn-white btn-round"><i class="fa fa-check" aria-hidden="true"></i> {i18n_update_information}</button>
+                            <a href="/view_bug_page/{}" class="btn btn-white btn-round">{i18n_back_to_issue}</a>
                         </div>
-                        <span class="required">* required</span>
+                        <span class="required">{required_caption}</span>
                     </div>
                 </div>
             </div>
@@ -4132,10 +4558,60 @@ pub fn render_update_bug_page(
         html_escape(&full.steps_to_reproduce),
         html_escape(&full.additional_information),
         cf_rows_html,
-        bug.id
+        bug.id,
+        i18n_back_to_issue = crate::views::locale::tr("Back To Issue"),
+        i18n_category = crate::views::locale::tr("Category"),
+        i18n_priority = crate::views::locale::tr("Priority"),
+        i18n_none = crate::views::locale::tr("none"),
+        i18n_low = crate::views::locale::tr("low"),
+        i18n_normal = crate::views::locale::tr("normal"),
+        i18n_high = crate::views::locale::tr("high"),
+        i18n_urgent = crate::views::locale::tr("urgent"),
+        i18n_immediate = crate::views::locale::tr("immediate"),
+        i18n_severity = crate::views::locale::tr("Severity"),
+        i18n_feature = crate::views::locale::tr("feature"),
+        i18n_trivial = crate::views::locale::tr("trivial"),
+        i18n_text = crate::views::locale::tr("text"),
+        i18n_tweak = crate::views::locale::tr("tweak"),
+        i18n_minor = crate::views::locale::tr("minor"),
+        i18n_major = crate::views::locale::tr("major"),
+        i18n_crash = crate::views::locale::tr("crash"),
+        i18n_block = crate::views::locale::tr("block"),
+        i18n_reproducibility = crate::views::locale::tr("Reproducibility"),
+        i18n_always = crate::views::locale::tr("always"),
+        i18n_sometimes = crate::views::locale::tr("sometimes"),
+        i18n_random = crate::views::locale::tr("random"),
+        i18n_have_not_tried = crate::views::locale::tr("have not tried"),
+        i18n_unable_to_reproduce = crate::views::locale::tr("unable to reproduce"),
+        i18n_n_a = crate::views::locale::tr("N/A"),
+        i18n_product_version = crate::views::locale::tr("Product Version"),
+        i18n_fixed_in_version = crate::views::locale::tr("Fixed in Version"),
+        i18n_target_version = crate::views::locale::tr("Target Version"),
+        i18n_platform = crate::views::locale::tr("Platform"),
+        i18n_os = crate::views::locale::tr("OS"),
+        i18n_os_version = crate::views::locale::tr("OS Version"),
+        i18n_product_build = crate::views::locale::tr("Product Build"),
+        i18n_due_date = crate::views::locale::tr("Due Date"),
+        i18n_view_status = crate::views::locale::tr("View Status"),
+        i18n_public = crate::views::locale::tr("public"),
+        i18n_private = crate::views::locale::tr("private"),
+        i18n_summary = crate::views::locale::tr("Issue Summary"),
+        i18n_description = crate::views::locale::tr("Description"),
+        i18n_steps_to_reproduce = crate::views::locale::tr("Steps To Reproduce"),
+        i18n_additional_information = crate::views::locale::tr("Additional Information"),
+        i18n_update_information = crate::views::locale::tr("Update Information"),
     );
 
-    render_layout(&format!("Update Issue #{:07}", bug.id), ctx, None, &content)
+    render_layout(
+        &format!(
+            "{} #{:07}",
+            crate::views::locale::tr("Update Issue"),
+            bug.id
+        ),
+        ctx,
+        None,
+        &content,
+    )
 }
 
 pub fn render_bug_tags_html(
@@ -4170,10 +4646,12 @@ pub fn render_bug_tags_html(
         tags_html.push_str(&format!(
             r#"<form method="POST" action="/bug_tag_attach/{}" class="inline-flex-row mt-8">
                 <input type="text" name="tag_string" placeholder="Attach tags (comma-separated)" class="input-w-240">
-                <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-tag" aria-hidden="true"></i> Attach Tags</button>
+                <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-tag" aria-hidden="true"></i> {i18n_attach_tags}</button>
             </form>"#,
             bug_id
-        ));
+        ,
+        i18n_attach_tags = crate::views::locale::tr("Attach Tags"),
+));
     }
     tags_html
 }
@@ -4182,14 +4660,17 @@ pub fn render_bug_files_html(files_with_previews: &[(&BugFile, String)], eff: i3
     if files_with_previews.is_empty() {
         return "<p>No attachments.</p>".to_string();
     }
-    let mut files_html = String::from(
-        r#"<table class="data-table"><thead><tr><th>Filename</th><th>Size</th><th>Type</th><th>Actions</th></tr></thead><tbody>"#,
-    );
+    let mut files_html = String::from(if crate::views::locale::language() == "vi" {
+        r#"<table class="data-table"><thead><tr><th>Tên tệp</th><th>Kích thước</th><th>Loại</th><th>Thao tác</th></tr></thead><tbody>"#
+    } else {
+        r#"<table class="data-table"><thead><tr><th>Filename</th><th>Size</th><th>Type</th><th>Actions</th></tr></thead><tbody>"#
+    });
     for (f, preview_html) in files_with_previews {
         let del_btn = if eff >= 70 {
             format!(
-                r#"<form method="POST" action="/bug_file_delete/{}" class="inline-form"><button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> Delete</button></form>"#,
-                f.id
+                r#"<form method="POST" action="/bug_file_delete/{}" class="inline-form"><button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> {i18n_delete}</button></form>"#,
+                f.id,
+                i18n_delete = crate::views::locale::tr("Delete"),
             )
         } else {
             String::new()
@@ -4219,16 +4700,19 @@ pub fn render_bug_files_html(files_with_previews: &[(&BugFile, String)], eff: i3
 
 pub fn render_bug_relationships_html(rels: &[BugRelationship], eff: i32) -> String {
     if rels.is_empty() {
-        return "<p>No relationships.</p>".to_string();
+        return format!("<p>{}</p>", crate::views::locale::tr("No relationships."));
     }
-    let mut rels_html = String::from(
-        r#"<table class="data-table"><thead><tr><th>Relationship</th><th>Target Issue</th><th>Actions</th></tr></thead><tbody>"#,
-    );
+    let mut rels_html = String::from(if crate::views::locale::language() == "vi" {
+        r#"<table class="data-table"><thead><tr><th>Quan hệ</th><th>Vấn đề đích</th><th>Thao tác</th></tr></thead><tbody>"#
+    } else {
+        r#"<table class="data-table"><thead><tr><th>Relationship</th><th>Target Issue</th><th>Actions</th></tr></thead><tbody>"#
+    });
     for r in rels {
         let del_btn = if eff >= 55 {
             format!(
-                r#"<form method="POST" action="/bug_relationship_delete/{}" class="inline-form"><button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> Delete</button></form>"#,
-                r.id
+                r#"<form method="POST" action="/bug_relationship_delete/{}" class="inline-form"><button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> {i18n_delete}</button></form>"#,
+                r.id,
+                i18n_delete = crate::views::locale::tr("Delete"),
             )
         } else {
             String::new()
@@ -4256,18 +4740,26 @@ pub fn render_bug_relationship_add_form(bug_id: i64, eff: i32) -> String {
     format!(
         r#"<form method="POST" action="/bug_relationship_add/{}" class="inline-flex-row mt-10">
                 <select name="relationship_type" class="select-auto">
-                    <option value="0">related to</option>
-                    <option value="1">duplicate of</option>
-                    <option value="2">has duplicate</option>
-                    <option value="3">blocks</option>
-                    <option value="4">blocked by</option>
-                    <option value="5">parent of</option>
-                    <option value="6">child of</option>
+                    <option value="0">{i18n_related_to}</option>
+                    <option value="1">{i18n_duplicate_of}</option>
+                    <option value="2">{i18n_has_duplicate}</option>
+                    <option value="3">{i18n_blocks}</option>
+                    <option value="4">{i18n_blocked_by}</option>
+                    <option value="5">{i18n_parent_of}</option>
+                    <option value="6">{i18n_child_of}</option>
                 </select>
                 <input type="text" name="dest_bug_id" placeholder="Target Bug ID" class="input-w-140" required>
-                <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-plus" aria-hidden="true"></i> Add Relationship</button>
+                <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-plus" aria-hidden="true"></i> {i18n_add_relationship}</button>
             </form>"#,
-        bug_id
+        bug_id,
+        i18n_related_to = crate::views::locale::tr("related to"),
+        i18n_duplicate_of = crate::views::locale::tr("duplicate of"),
+        i18n_has_duplicate = crate::views::locale::tr("has duplicate"),
+        i18n_blocks = crate::views::locale::tr("blocks"),
+        i18n_blocked_by = crate::views::locale::tr("blocked by"),
+        i18n_parent_of = crate::views::locale::tr("parent of"),
+        i18n_child_of = crate::views::locale::tr("child of"),
+        i18n_add_relationship = crate::views::locale::tr("Add Relationship"),
     )
 }
 
@@ -4282,10 +4774,11 @@ pub fn render_bugnotes_section_html(
     let total_time_minutes: i32 = notes.iter().map(|n| n.time_tracking.max(0)).sum();
     let mut html = if total_time_minutes > 0 {
         format!(
-            r#"<p class="mb-8"><strong>Total Time Spent:</strong> {:02}:{:02} ({} mins)</p>"#,
+            r#"<p class="mb-8"><strong>{i18n_total_time_spent}</strong> {:02}:{:02} ({} mins)</p>"#,
             total_time_minutes / 60,
             total_time_minutes % 60,
-            total_time_minutes
+            total_time_minutes,
+            i18n_total_time_spent = crate::views::locale::tr("Total Time Spent:"),
         )
     } else {
         String::new()
@@ -4331,7 +4824,11 @@ pub fn render_bugnotes_cards(
             ""
         };
         let private_badge = if n.view_state == 50 {
-            r#" <span class="badge badge-warning"><i class="fa fa-lock" aria-hidden="true"></i> private</span>"#
+            if crate::views::locale::language() == "vi" {
+                r#" <span class="badge badge-warning"><i class="fa fa-lock" aria-hidden="true"></i> riêng tư</span>"#
+            } else {
+                r#" <span class="badge badge-warning"><i class="fa fa-lock" aria-hidden="true"></i> private</span>"#
+            }
         } else {
             ""
         };
@@ -4353,9 +4850,11 @@ pub fn render_bugnotes_cards(
 
         if can_edit_note {
             actions.push(format!(
-                r#"<a href="/bugnote_edit_page/{}" class="btn btn-white btn-round btn-sm"><i class="fa fa-pencil" aria-hidden="true"></i> Edit</a>"#,
+                r#"<a href="/bugnote_edit_page/{}" class="btn btn-white btn-round btn-sm"><i class="fa fa-pencil" aria-hidden="true"></i> {i18n_edit}</a>"#,
                 n.id
-            ));
+            ,
+        i18n_edit = crate::views::locale::tr("Edit"),
+));
         }
 
         if can_toggle_vs {
@@ -4366,20 +4865,24 @@ pub fn render_bugnotes_cards(
             };
             actions.push(format!(
                 r#"<form method="POST" action="/bugnote_set_view_state/{}" class="inline-form"><input type="hidden" name="view_state" value="{}"><button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa {}" aria-hidden="true"></i> {}</button></form>"#,
-                n.id, next_vs, lock_icon, btn_label
+                n.id, next_vs, lock_icon, crate::views::locale::tr(btn_label)
             ));
         }
 
         actions.push(format!(
-            r#"<a href="/bug_revision_view_page/{}?bugnote_id={}" class="btn btn-white btn-round btn-sm"><i class="fa fa-history" aria-hidden="true"></i> Revisions</a>"#,
+            r#"<a href="/bug_revision_view_page/{}?bugnote_id={}" class="btn btn-white btn-round btn-sm"><i class="fa fa-history" aria-hidden="true"></i> {i18n_revisions}</a>"#,
             n.bug_id, n.id
-        ));
+        ,
+        i18n_revisions = crate::views::locale::tr("Revisions"),
+));
 
         if can_del_note {
             actions.push(format!(
-                r#"<form method="POST" action="/bugnote_delete/{}" class="inline-form" data-confirm="Delete this note?"><button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> Delete</button></form>"#,
+                r#"<form method="POST" action="/bugnote_delete/{}" class="inline-form" data-confirm="Delete this note?"><button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> {i18n_delete}</button></form>"#,
                 n.id
-            ));
+            ,
+        i18n_delete = crate::views::locale::tr("Delete"),
+));
         }
 
         let actions_html = actions.join(" ");
@@ -4449,7 +4952,7 @@ pub fn render_bugnote_edit_page(
                         Edit Bugnote #{:07} (Issue #{:07})
                     </h4>
                     <div class="widget-toolbar">
-                        <a class="btn btn-white btn-round btn-sm" href="/view_bug_page/{}"><i class="fa fa-arrow-left" aria-hidden="true"></i> Back To Issue</a>
+                        <a class="btn btn-white btn-round btn-sm" href="/view_bug_page/{}"><i class="fa fa-arrow-left" aria-hidden="true"></i> {i18n_back_to_issue}</a>
                     </div>
                 </div>
                 <div class="widget-body">
@@ -4457,15 +4960,15 @@ pub fn render_bugnote_edit_page(
                         <div class="table-responsive">
                             <table class="form-table form-table-left">
                                 <tr>
-                                    <th class="category"><span class="required">*</span> <label for="note">Bugnote</label></th>
+                                    <th class="category"><span class="required">*</span> <label for="note">{i18n_bugnote}</label></th>
                                     <td class="input-col"><textarea id="note" name="note" rows="8" class="w-full" required>{}</textarea></td>
                                 </tr>
                             </table>
                         </div>
                     </div>
                     <div class="widget-toolbox flex gap-2 items-center">
-                        <button type="submit" class="btn btn-primary btn-white btn-round"><i class="fa fa-check" aria-hidden="true"></i> Update Information</button>
-                        <a href="/view_bug_page/{}" class="btn btn-white btn-round">Cancel</a>
+                        <button type="submit" class="btn btn-primary btn-white btn-round"><i class="fa fa-check" aria-hidden="true"></i> {i18n_update_information}</button>
+                        <a href="/view_bug_page/{}" class="btn btn-white btn-round">{i18n_cancel}</a>
                     </div>
                 </div>
             </div>
@@ -4476,7 +4979,11 @@ pub fn render_bugnote_edit_page(
         bug.id,
         bug.id,
         html_escape(&note.note),
-        bug.id
+        bug.id,
+        i18n_back_to_issue = crate::views::locale::tr("Back To Issue"),
+        i18n_bugnote = crate::views::locale::tr("Bugnote"),
+        i18n_update_information = crate::views::locale::tr("Update Information"),
+        i18n_cancel = crate::views::locale::tr("Cancel"),
     );
 
     render_layout(
@@ -4522,7 +5029,7 @@ pub fn render_bug_reminder_page(
                         Send a Reminder for Issue #{:07}: {}
                     </h4>
                     <div class="widget-toolbar">
-                        <a class="btn btn-white btn-round btn-sm" href="/view_bug_page/{}"><i class="fa fa-arrow-left" aria-hidden="true"></i> Back To Issue</a>
+                        <a class="btn btn-white btn-round btn-sm" href="/view_bug_page/{}"><i class="fa fa-arrow-left" aria-hidden="true"></i> {i18n_back_to_issue}</a>
                     </div>
                 </div>
                 <div class="widget-body">
@@ -4530,46 +5037,46 @@ pub fn render_bug_reminder_page(
                         <div class="table-responsive">
                             <table class="form-table form-table-left">
                                 <tr>
-                                    <th class="category"><span class="required">*</span> <label for="to">Recipient(s)</label></th>
+                                    <th class="category"><span class="required">*</span> <label for="to">{i18n_recipient_s}</label></th>
                                     <td class="input-col">
                                         <select id="to" name="to" multiple size="8" class="min-w-[280px] w-full" required>
                                             {}
                                         </select>
-                                        <span class="text-[11px] text-[#666] block mt-1">Hold Ctrl/Cmd to select multiple recipients.</span>
+                                        <span class="text-[11px] text-[#666] block mt-1">{i18n_hold_ctrl_cmd_to_select_multiple_re}</span>
                                     </td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><span class="required">*</span> <label for="body">Reminder Message</label></th>
+                                    <th class="category"><span class="required">*</span> <label for="body">{i18n_reminder_message}</label></th>
                                     <td class="input-col">
                                         <textarea id="body" name="body" rows="6" class="w-full" required placeholder="Enter reminder message here..."></textarea>
                                     </td>
                                 </tr>
                                 <tr>
-                                    <th class="category">Store as Note</th>
+                                    <th class="category">{i18n_store_as_note}</th>
                                     <td class="input-col">
                                         <label class="inline-label">
                                             <input type="hidden" name="store_as_note" value="0">
                                             <input type="checkbox" name="store_as_note" value="1" checked>
-                                            <span>Store reminder as an issue note</span>
+                                            <span>{i18n_store_reminder_as_an_issue_note}</span>
                                         </label>
                                     </td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><label for="view_state">View Status</label></th>
+                                    <th class="category"><label for="view_state">{i18n_view_status}</label></th>
                                     <td class="input-col">
                                         <select id="view_state" name="view_state" class="!w-auto">
-                                            <option value="10" selected>public</option>
-                                            <option value="50">private</option>
+                                            <option value="10" selected>{i18n_public}</option>
+                                            <option value="50">{i18n_private}</option>
                                         </select>
                                     </td>
                                 </tr>
                                 <tr>
-                                    <th class="category">Add to Monitors</th>
+                                    <th class="category">{i18n_add_to_monitors}</th>
                                     <td class="input-col">
                                         <label class="inline-label">
                                             <input type="hidden" name="add_monitors" value="0">
                                             <input type="checkbox" name="add_monitors" value="1" checked>
-                                            <span>Add recipients to monitoring list</span>
+                                            <span>{i18n_add_recipients_to_monitoring_list}</span>
                                         </label>
                                     </td>
                                 </tr>
@@ -4577,8 +5084,8 @@ pub fn render_bug_reminder_page(
                         </div>
                     </div>
                     <div class="widget-toolbox flex gap-2 items-center">
-                        <button type="submit" class="btn btn-primary btn-white btn-round"><i class="fa fa-bell" aria-hidden="true"></i> Send Reminder</button>
-                        <a href="/view_bug_page/{}" class="btn btn-white btn-round">Cancel</a>
+                        <button type="submit" class="btn btn-primary btn-white btn-round"><i class="fa fa-bell" aria-hidden="true"></i> {i18n_send_reminder}</button>
+                        <a href="/view_bug_page/{}" class="btn btn-white btn-round">{i18n_cancel}</a>
                     </div>
                 </div>
             </div>
@@ -4589,7 +5096,23 @@ pub fn render_bug_reminder_page(
         html_escape(&bug.summary),
         bug.id,
         user_options,
-        bug.id
+        bug.id,
+        i18n_back_to_issue = crate::views::locale::tr("Back To Issue"),
+        i18n_recipient_s = crate::views::locale::tr("Recipient(s)"),
+        i18n_hold_ctrl_cmd_to_select_multiple_re =
+            crate::views::locale::tr("Hold Ctrl/Cmd to select multiple recipients."),
+        i18n_reminder_message = crate::views::locale::tr("Reminder Message"),
+        i18n_store_as_note = crate::views::locale::tr("Store as Note"),
+        i18n_store_reminder_as_an_issue_note =
+            crate::views::locale::tr("Store reminder as an issue note"),
+        i18n_view_status = crate::views::locale::tr("View Status"),
+        i18n_public = crate::views::locale::tr("public"),
+        i18n_private = crate::views::locale::tr("private"),
+        i18n_add_to_monitors = crate::views::locale::tr("Add to Monitors"),
+        i18n_add_recipients_to_monitoring_list =
+            crate::views::locale::tr("Add recipients to monitoring list"),
+        i18n_send_reminder = crate::views::locale::tr("Send Reminder"),
+        i18n_cancel = crate::views::locale::tr("Cancel"),
     );
 
     render_layout(
@@ -4624,9 +5147,11 @@ pub fn render_bug_revision_view_page(
     let revs_html = if revisions.is_empty() {
         "<p>No revisions found.</p>".to_string()
     } else {
-        let mut table = String::from(
-            r#"<div class="table-responsive"><table class="data-table"><thead><tr><th>Timestamp</th><th>Username</th><th>Revision Type</th><th>Previous Content</th>"#,
-        );
+        let mut table = String::from(if crate::views::locale::language() == "vi" {
+            r#"<div class="table-responsive"><table class="data-table"><thead><tr><th>Thời điểm</th><th>Tên đăng nhập</th><th>Loại chỉnh sửa</th><th>Nội dung trước đó</th>"#
+        } else {
+            r#"<div class="table-responsive"><table class="data-table"><thead><tr><th>Timestamp</th><th>Username</th><th>Revision Type</th><th>Previous Content</th>"#
+        });
         if can_drop {
             table.push_str("<th>Actions</th>");
         }
@@ -4642,8 +5167,9 @@ pub fn render_bug_revision_view_page(
 
             let drop_btn = if can_drop {
                 format!(
-                    r#"<td class="w-[140px]"><form method="POST" action="/bug_revision_drop/{}" class="inline-form" data-confirm="Are you sure you want to drop this revision?"><button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> Drop Revision</button></form></td>"#,
-                    r.id
+                    r#"<td class="w-[140px]"><form method="POST" action="/bug_revision_drop/{}" class="inline-form" data-confirm="Are you sure you want to drop this revision?"><button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> {i18n_drop_revision}</button></form></td>"#,
+                    r.id,
+                    i18n_drop_revision = crate::views::locale::tr("Drop Revision"),
                 )
             } else {
                 String::new()
@@ -4678,14 +5204,18 @@ pub fn render_bug_revision_view_page(
                     Revisions {}
                 </h4>
                 <div class="widget-toolbar">
-                    <a href="/view_bug_page/{}" class="btn btn-white btn-round btn-sm"><i class="fa fa-arrow-left" aria-hidden="true"></i> Back to Issue</a>
+                    <a href="/view_bug_page/{}" class="btn btn-white btn-round btn-sm"><i class="fa fa-arrow-left" aria-hidden="true"></i> {i18n_back_to_issue}</a>
                 </div>
             </div>
             <div class="widget-body">
                 {}
             </div>
         </div>"#,
-        banner, title_suffix, bug.id, revs_html
+        banner,
+        title_suffix,
+        bug.id,
+        revs_html,
+        i18n_back_to_issue = crate::views::locale::tr("Back to Issue"),
     );
 
     render_layout(&format!("Revisions {}", title_suffix), ctx, None, &content)
@@ -4693,7 +5223,7 @@ pub fn render_bug_revision_view_page(
 
 pub fn render_conflict_page(ctx: &AuthContext, bug_id: i64, message: &str) -> Html<String> {
     let content = format!(
-        r#"<div class="flash-error mb-4"><strong>Conflict:</strong> {}</div>
+        r#"<div class="flash-error mb-4"><strong>{i18n_conflict}</strong> {}</div>
         <div class="widget-box widget-color-blue2">
             <div class="widget-header widget-header-small">
                 <h4 class="widget-title lighter">
@@ -4702,18 +5232,23 @@ pub fn render_conflict_page(ctx: &AuthContext, bug_id: i64, message: &str) -> Ht
                 </h4>
             </div>
             <div class="widget-body">
-                <p>This issue has been modified by another user or session since you loaded the update page. Please reload the issue to review the latest changes and re-apply your updates.</p>
+                <p>{i18n_this_issue_has_been_modified_by_ano}</p>
             </div>
             <div class="widget-toolbox flex gap-2 flex-wrap">
-                <a href="/view_bug_page/{}" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-refresh" aria-hidden="true"></i> Reload Issue Details</a>
-                <a href="/update_bug_page/{}" class="btn btn-white btn-round btn-sm"><i class="fa fa-pencil" aria-hidden="true"></i> Return to Edit Page</a>
+                <a href="/view_bug_page/{}" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-refresh" aria-hidden="true"></i> {i18n_reload_issue_details}</a>
+                <a href="/update_bug_page/{}" class="btn btn-white btn-round btn-sm"><i class="fa fa-pencil" aria-hidden="true"></i> {i18n_return_to_edit_page}</a>
             </div>
         </div>"#,
         html_escape(message),
         bug_id,
         bug_id,
         bug_id,
-    );
+
+        i18n_conflict = crate::views::locale::tr("Conflict:"),
+        i18n_this_issue_has_been_modified_by_ano = crate::views::locale::tr("This issue has been modified by another user or session since you loaded the update page. Please reload the issue to review the latest changes and re-apply your updates."),
+        i18n_reload_issue_details = crate::views::locale::tr("Reload Issue Details"),
+        i18n_return_to_edit_page = crate::views::locale::tr("Return to Edit Page"),
+);
 
     render_layout(
         &format!("Conflict - Issue {:07}", bug_id),
@@ -4757,7 +5292,7 @@ pub fn render_bug_clone_page(
                         Clone Issue #{:07}: {}
                     </h4>
                     <div class="widget-toolbar">
-                        <a class="btn btn-white btn-round btn-sm" href="/view_bug_page/{}"><i class="fa fa-arrow-left" aria-hidden="true"></i> Back To Issue</a>
+                        <a class="btn btn-white btn-round btn-sm" href="/view_bug_page/{}"><i class="fa fa-arrow-left" aria-hidden="true"></i> {i18n_back_to_issue}</a>
                     </div>
                 </div>
                 <div class="widget-body">
@@ -4765,11 +5300,11 @@ pub fn render_bug_clone_page(
                         <div class="table-responsive">
                             <table class="form-table form-table-left">
                                 <tr>
-                                    <th class="category">Source Project</th>
+                                    <th class="category">{i18n_source_project}</th>
                                     <td class="input-col">{}</td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><span class="required">*</span> <label for="target_project_id">Target Project</label></th>
+                                    <th class="category"><span class="required">*</span> <label for="target_project_id">{i18n_target_project}</label></th>
                                     <td class="input-col">
                                         <select id="target_project_id" name="target_project_id" class="!max-w-[320px]" required>
                                             {}
@@ -4777,22 +5312,22 @@ pub fn render_bug_clone_page(
                                     </td>
                                 </tr>
                                 <tr>
-                                    <th class="category">Summary</th>
+                                    <th class="category">{i18n_summary}</th>
                                     <td class="input-col">{}</td>
                                 </tr>
                                 <tr>
-                                    <th class="category">Priority / Severity</th>
+                                    <th class="category">{i18n_priority_severity}</th>
                                     <td class="input-col">{} / {}</td>
                                 </tr>
                                 <tr>
-                                    <th class="category">Copy Options</th>
+                                    <th class="category">{i18n_copy_options}</th>
                                     <td class="input-col">
                                         <div class="flex flex-col gap-1.5">
                                             <label class="inline-label">
-                                                <input type="checkbox" name="copy_relationships" value="1" checked> Copy Relationships
+                                                <input type="checkbox" name="copy_relationships" value="1" checked> {i18n_copy_relationships}
                                             </label>
                                             <label class="inline-label">
-                                                <input type="checkbox" name="copy_files" value="1" checked> Copy File Attachments
+                                                <input type="checkbox" name="copy_files" value="1" checked> {i18n_copy_file_attachments}
                                             </label>
                                         </div>
                                     </td>
@@ -4801,8 +5336,8 @@ pub fn render_bug_clone_page(
                         </div>
                     </div>
                     <div class="widget-toolbox flex gap-2 items-center">
-                        <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-clone" aria-hidden="true"></i> Clone Issue</button>
-                        <a class="btn btn-white btn-round btn-sm" href="/view_bug_page/{}">Cancel</a>
+                        <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-clone" aria-hidden="true"></i> {i18n_clone_issue}</button>
+                        <a class="btn btn-white btn-round btn-sm" href="/view_bug_page/{}">{i18n_cancel}</a>
                     </div>
                 </div>
             </div>
@@ -4817,7 +5352,17 @@ pub fn render_bug_clone_page(
         html_escape(&bug.summary),
         html_escape(priority_label(bug.priority)),
         html_escape(severity_label(bug.severity)),
-        bug.id
+        bug.id,
+        i18n_back_to_issue = crate::views::locale::tr("Back To Issue"),
+        i18n_source_project = crate::views::locale::tr("Source Project"),
+        i18n_target_project = crate::views::locale::tr("Target Project"),
+        i18n_summary = crate::views::locale::tr("Issue Summary"),
+        i18n_priority_severity = crate::views::locale::tr("Priority / Severity"),
+        i18n_copy_options = crate::views::locale::tr("Copy Options"),
+        i18n_copy_relationships = crate::views::locale::tr("Copy Relationships"),
+        i18n_copy_file_attachments = crate::views::locale::tr("Copy File Attachments"),
+        i18n_clone_issue = crate::views::locale::tr("Clone Issue"),
+        i18n_cancel = crate::views::locale::tr("Cancel"),
     );
 
     render_layout(
@@ -4862,7 +5407,7 @@ pub fn render_bug_move_page(
                         Move Issue #{:07}: {}
                     </h4>
                     <div class="widget-toolbar">
-                        <a class="btn btn-white btn-round btn-sm" href="/view_bug_page/{}"><i class="fa fa-arrow-left" aria-hidden="true"></i> Back To Issue</a>
+                        <a class="btn btn-white btn-round btn-sm" href="/view_bug_page/{}"><i class="fa fa-arrow-left" aria-hidden="true"></i> {i18n_back_to_issue}</a>
                     </div>
                 </div>
                 <div class="widget-body">
@@ -4870,30 +5415,30 @@ pub fn render_bug_move_page(
                         <div class="table-responsive">
                             <table class="form-table form-table-left">
                                 <tr>
-                                    <th class="category">Current Project</th>
+                                    <th class="category">{i18n_current_project}</th>
                                     <td class="input-col">{}</td>
                                 </tr>
                                 <tr>
-                                    <th class="category"><span class="required">*</span> <label for="target_project_id">Target Project</label></th>
+                                    <th class="category"><span class="required">*</span> <label for="target_project_id">{i18n_target_project}</label></th>
                                     <td class="input-col">
                                         <select id="target_project_id" name="target_project_id" class="!max-w-[320px]" required>
                                             {}
                                         </select>
                                         <div class="mt-1.5 text-[#666] text-xs">
-                                            If the issue's current category is not available in the target project, it will be automatically reset to the target project's default category.
+                                            {i18n_if_the_issue_s_current_category_is_}
                                         </div>
                                     </td>
                                 </tr>
                                 <tr>
-                                    <th class="category">Summary</th>
+                                    <th class="category">{i18n_summary}</th>
                                     <td class="input-col">{}</td>
                                 </tr>
                             </table>
                         </div>
                     </div>
                     <div class="widget-toolbox flex gap-2 items-center">
-                        <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-arrows" aria-hidden="true"></i> Move Issue</button>
-                        <a class="btn btn-white btn-round btn-sm" href="/view_bug_page/{}">Cancel</a>
+                        <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-arrows" aria-hidden="true"></i> {i18n_move_issue}</button>
+                        <a class="btn btn-white btn-round btn-sm" href="/view_bug_page/{}">{i18n_cancel}</a>
                     </div>
                 </div>
             </div>
@@ -4907,7 +5452,15 @@ pub fn render_bug_move_page(
         proj_options,
         html_escape(&bug.summary),
         bug.id
-    );
+    ,
+        i18n_back_to_issue = crate::views::locale::tr("Back To Issue"),
+        i18n_current_project = crate::views::locale::tr("Current Project"),
+        i18n_target_project = crate::views::locale::tr("Target Project"),
+        i18n_if_the_issue_s_current_category_is_ = crate::views::locale::tr("If the issue's current category is not available in the target project, it will be automatically reset to the target project's default category."),
+        i18n_summary = crate::views::locale::tr("Issue Summary"),
+        i18n_move_issue = crate::views::locale::tr("Move Issue"),
+        i18n_cancel = crate::views::locale::tr("Cancel"),
+);
 
     render_layout(
         &format!("Move Issue #{:07}", bug.id),
@@ -5052,7 +5605,12 @@ pub fn render_print_all_bug_page(
         .unwrap_or_default();
 
     let mut th_html = String::new();
-    for h in headers {
+    for (index, h) in headers.iter().enumerate() {
+        let h = match col_keys.get(index).map(String::as_str) {
+            Some("summary") => crate::views::locale::tr("Issue Summary"),
+            Some(key) if standard_column_label(key).is_some() => crate::views::locale::tr(h),
+            _ => h,
+        };
         th_html.push_str(&format!(
             r#"<th class="whitespace-nowrap">{}</th>"#,
             html_escape(h)
@@ -5063,9 +5621,11 @@ pub fn render_print_all_bug_page(
     if rows.is_empty() {
         let colspan = headers.len().max(1);
         tbody_html.push_str(&format!(
-            r#"<tr><td colspan="{}" class="text-center py-6 text-gray-500">No matching issues to print.</td></tr>"#,
+            r#"<tr><td colspan="{}" class="text-center py-6 text-gray-500">{i18n_no_matching_issues_to_print}</td></tr>"#,
             colspan
-        ));
+        ,
+        i18n_no_matching_issues_to_print = crate::views::locale::tr("No matching issues to print."),
+));
     } else {
         for (idx, row) in rows.iter().enumerate() {
             let bug_opt = bugs.get(idx);
@@ -5112,13 +5672,18 @@ pub fn render_print_all_bug_page(
         }
     }
 
+    let lang = crate::views::locale::language();
+    let report_title = crate::views::locale::tr("MantisBT Issue Report");
+    let user_caption = crate::views::locale::tr("User");
+    let total_caption = crate::views::locale::tr("Total Issues");
+    let print_caption = crate::views::locale::tr("Print Reports");
     let html = format!(
         r#"<!DOCTYPE html>
-<html lang="en">
+<html lang="{lang}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Print Reports ({project_title}) - MantisBT</title>
+    <title>{print_caption} ({project_title}) - MantisBT</title>
     <link rel="icon" type="image/png" href="/images/mantis_logo.png">
     <link rel="stylesheet" href="/assets/tailwind.css?v={asset_ver}">
     <link rel="stylesheet" href="/assets/font-awesome.min.css?v={asset_ver}">
@@ -5128,7 +5693,7 @@ pub fn render_print_all_bug_page(
     <div class="no-print flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-gray-300">
         <div class="flex flex-wrap items-center gap-2">
             <button type="button" class="btn btn-primary btn-sm" data-action="print">
-                <i class="fa fa-print" aria-hidden="true"></i> Print
+                <i class="fa fa-print" aria-hidden="true"></i> {i18n_print}
             </button>
             <a class="btn btn-white btn-round btn-sm" href="{csv_url}"><i class="fa fa-download" aria-hidden="true"></i> CSV</a>
             <a class="btn btn-white btn-round btn-sm" href="{excel_url}"><i class="fa fa-file-excel-o" aria-hidden="true"></i> Excel</a>
@@ -5136,12 +5701,12 @@ pub fn render_print_all_bug_page(
             <a class="btn btn-white btn-round btn-sm" href="{rss_url}"><i class="fa fa-rss text-orange-600" aria-hidden="true"></i> RSS</a>
         </div>
         <a class="btn btn-white btn-round btn-sm" href="{back_url}">
-            <i class="fa fa-arrow-left" aria-hidden="true"></i> Back to View Issues
+            <i class="fa fa-arrow-left" aria-hidden="true"></i> {i18n_back_to_view_issues}
         </a>
     </div>
     <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h1 class="text-lg font-bold m-0">MantisBT Issue Report — {project_title}</h1>
-        <span class="text-xs text-gray-600">User: {username} | Total Issues: {count}</span>
+        <h1 class="text-lg font-bold m-0">{report_title} — {project_title}</h1>
+        <span class="text-xs text-gray-600">{user_caption}: {username} | {total_caption}: {count}</span>
     </div>
     {truncated_notice}
     <div class="table-responsive">
@@ -5168,6 +5733,8 @@ pub fn render_print_all_bug_page(
         th_html = th_html,
         tbody_html = tbody_html,
         truncated_notice = truncated_notice,
+        i18n_print = crate::views::locale::tr("Print"),
+        i18n_back_to_view_issues = crate::views::locale::tr("Back to View Issues"),
     );
 
     Html(html)
@@ -5188,10 +5755,12 @@ pub fn render_word_export_doc(
     let mut blocks = String::new();
     if let Some(total) = truncated_from {
         blocks.push_str(&format!(
-            r#"<p><strong>Notice:</strong> Word export truncated to {} of {} matching issues (MANTIS_EXPORT_MAX_ROWS limit).</p>"#,
+            r#"<p><strong>{i18n_notice}</strong> Word export truncated to {} of {} matching issues (MANTIS_EXPORT_MAX_ROWS limit).</p>"#,
             entries.len(),
             total
-        ));
+        ,
+        i18n_notice = crate::views::locale::tr("Notice:"),
+));
     }
     if entries.is_empty() {
         blocks.push_str("<p>No matching issues found.</p>");
@@ -5255,18 +5824,18 @@ pub fn render_word_export_doc(
                 r#"<div class="issue-block{page_break}">
 <h2>#{bug_id:07}: {summary}</h2>
 <table class="meta-table">
-<tr><th class="lbl">Project</th><td>{project}</td><th class="lbl">Category</th><td>{category}</td></tr>
-<tr><th class="lbl">Reporter</th><td>{reporter}</td><th class="lbl">Assigned To</th><td>{handler}</td></tr>
-<tr><th class="lbl">Status</th><td>{status}</td><th class="lbl">Resolution</th><td>{resolution}</td></tr>
-<tr><th class="lbl">Priority</th><td>{priority}</td><th class="lbl">Severity</th><td>{severity}</td></tr>
-<tr><th class="lbl">Reproducibility</th><td>{reproducibility}</td><th class="lbl">View Status</th><td>{view_state}</td></tr>
-<tr><th class="lbl">Product Version</th><td>{version}</td><th class="lbl">Target Version</th><td>{target_version}</td></tr>
-<tr><th class="lbl">Fixed in Version</th><td>{fixed_in_version}</td><th class="lbl">Build</th><td>{build}</td></tr>
-<tr><th class="lbl">Platform / OS</th><td>{platform} / {os} {os_build}</td><th class="lbl">Date Submitted / Updated</th><td>{submitted} / {updated}</td></tr>
-<tr><th class="lbl">Tags</th><td colspan="3">{tags}</td></tr>
-<tr><th class="lbl">Description</th><td colspan="3">{description}</td></tr>
-<tr><th class="lbl">Steps To Reproduce</th><td colspan="3">{steps}</td></tr>
-<tr><th class="lbl">Additional Info</th><td colspan="3">{additional}</td></tr>
+<tr><th class="lbl">{i18n_project}</th><td>{project}</td><th class="lbl">{i18n_category}</th><td>{category}</td></tr>
+<tr><th class="lbl">{i18n_reporter}</th><td>{reporter}</td><th class="lbl">{i18n_assigned_to}</th><td>{handler}</td></tr>
+<tr><th class="lbl">{i18n_status}</th><td>{status}</td><th class="lbl">{i18n_resolution}</th><td>{resolution}</td></tr>
+<tr><th class="lbl">{i18n_priority}</th><td>{priority}</td><th class="lbl">{i18n_severity}</th><td>{severity}</td></tr>
+<tr><th class="lbl">{i18n_reproducibility}</th><td>{reproducibility}</td><th class="lbl">{i18n_view_status}</th><td>{view_state}</td></tr>
+<tr><th class="lbl">{i18n_product_version}</th><td>{version}</td><th class="lbl">{i18n_target_version}</th><td>{target_version}</td></tr>
+<tr><th class="lbl">{i18n_fixed_in_version}</th><td>{fixed_in_version}</td><th class="lbl">{i18n_build}</th><td>{build}</td></tr>
+<tr><th class="lbl">{i18n_platform_os}</th><td>{platform} / {os} {os_build}</td><th class="lbl">{i18n_date_submitted_updated}</th><td>{submitted} / {updated}</td></tr>
+<tr><th class="lbl">{i18n_tags}</th><td colspan="3">{tags}</td></tr>
+<tr><th class="lbl">{i18n_description}</th><td colspan="3">{description}</td></tr>
+<tr><th class="lbl">{i18n_steps_to_reproduce}</th><td colspan="3">{steps}</td></tr>
+<tr><th class="lbl">{i18n_additional_info}</th><td colspan="3">{additional}</td></tr>
 {cf_rows}{notes_section}</table>
 </div>
 "#,
@@ -5298,7 +5867,28 @@ pub fn render_word_export_doc(
                 additional = format_multiline_html(&entry.additional_information),
                 cf_rows = cf_rows,
                 notes_section = notes_section,
-            ));
+
+        i18n_project = crate::views::locale::tr("Project"),
+        i18n_category = crate::views::locale::tr("Category"),
+        i18n_reporter = crate::views::locale::tr("Reporter"),
+        i18n_assigned_to = crate::views::locale::tr("Assigned To"),
+        i18n_status = crate::views::locale::tr("Status"),
+        i18n_resolution = crate::views::locale::tr("Resolution"),
+        i18n_priority = crate::views::locale::tr("Priority"),
+        i18n_severity = crate::views::locale::tr("Severity"),
+        i18n_reproducibility = crate::views::locale::tr("Reproducibility"),
+        i18n_view_status = crate::views::locale::tr("View Status"),
+        i18n_product_version = crate::views::locale::tr("Product Version"),
+        i18n_target_version = crate::views::locale::tr("Target Version"),
+        i18n_fixed_in_version = crate::views::locale::tr("Fixed in Version"),
+        i18n_build = crate::views::locale::tr("Build"),
+        i18n_platform_os = crate::views::locale::tr("Platform / OS"),
+        i18n_date_submitted_updated = crate::views::locale::tr("Date Submitted / Updated"),
+        i18n_tags = crate::views::locale::tr("Tags"),
+        i18n_description = crate::views::locale::tr("Description"),
+        i18n_steps_to_reproduce = crate::views::locale::tr("Steps To Reproduce"),
+        i18n_additional_info = crate::views::locale::tr("Additional Info"),
+));
         }
     }
 
@@ -5332,6 +5922,61 @@ table.meta-table th.lbl {{ background: #edf3f4; font-weight: bold; width: 16%; }
         count = entries.len(),
         blocks = blocks,
     )
+}
+
+pub fn inject_refresh_meta(mut html: Html<String>, refresh_delay: i32) -> Html<String> {
+    if refresh_delay > 0 {
+        let clamped = refresh_delay.clamp(5, 3600);
+        let meta = format!(r#"<meta http-equiv="refresh" content="{}">"#, clamped);
+        if let Some(pos) = html.0.find("</head>") {
+            html.0.insert_str(pos, &format!("    {}\n", meta));
+        }
+    }
+    html
+}
+
+pub fn inject_profile_selector(
+    mut html: Html<String>,
+    profiles: &[crate::models::UserProfile],
+) -> Html<String> {
+    if profiles.is_empty() {
+        return html;
+    }
+    let mut opts = String::from(r#"<option value="0">(Select Profile)</option>"#);
+    for p in profiles {
+        let scope = if p.user_id == 0 { " [Global]" } else { "" };
+        opts.push_str(&format!(
+            r#"<option value="{}" data-platform="{}" data-os="{}" data-os-build="{}">{} / {} / {}{}</option>"#,
+            p.id,
+            html_escape(&p.platform),
+            html_escape(&p.os),
+            html_escape(&p.os_build),
+            html_escape(&p.platform),
+            html_escape(&p.os),
+            html_escape(&p.os_build),
+            scope,
+        ));
+    }
+    let row = format!(
+        r#"<tr>
+                                    <th class="category"><label for="profile_id">{i18n_select_profile}</label></th>
+                                    <td class="input-col"><select id="profile_id" name="profile_id" data-profile-select class="!w-auto">{}</select></td>
+                                </tr>
+                                "#,
+        opts,
+        i18n_select_profile = crate::views::locale::tr("Select Profile"),
+    );
+    let marker = if crate::views::locale::language() == "vi" {
+        r#"<tr>
+                                    <th class="category"><label for="platform">Nền tảng</label></th>"#
+    } else {
+        r#"<tr>
+                                    <th class="category"><label for="platform">Platform</label></th>"#
+    };
+    if let Some(pos) = html.0.find(marker) {
+        html.0.insert_str(pos, &row);
+    }
+    html
 }
 
 #[cfg(test)]

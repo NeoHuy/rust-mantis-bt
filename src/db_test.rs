@@ -5526,3 +5526,67 @@ fn test_phase3_m3_my_view_config_commented_summary_and_billing_queries() {
     let notes_with_big = db.list_bugnotes(b_parent, 55).unwrap();
     assert!(notes_with_big.iter().any(|n| n.time_tracking == i32::MAX));
 }
+
+#[test]
+fn tag_counts_are_limited_to_visible_issues() {
+    let db = Db::open_in_memory().unwrap();
+    let pid = db.create_project("Public", 10, 10, "", true).unwrap();
+    let uid = db
+        .create_user(
+            "limited",
+            "Reader",
+            "limited@example.com",
+            "reader-password",
+            10,
+            true,
+            false,
+        )
+        .unwrap();
+    let user = db.get_user_by_id(uid).unwrap().unwrap();
+    let tag = db.create_tag(1, "shared", "").unwrap();
+    for state in [10, 50] {
+        let id = db
+            .create_bug(
+                pid, 1, 1, "Bug", "text", "", "", 30, 50, 10, "", "", "", "", state,
+            )
+            .unwrap();
+        db.attach_tag_to_bug(id, tag, 1).unwrap();
+    }
+    assert_eq!(db.list_tags_for_user(&user).unwrap()[0].1, 1);
+    assert_eq!(
+        db.list_tags_for_user(&db.get_user_by_id(1).unwrap().unwrap())
+            .unwrap()[0]
+            .1,
+        2
+    );
+}
+
+#[test]
+fn xml_import_rolls_back_all_rows_when_second_insert_fails() {
+    use crate::models::{ParsedXmlIssue, PreparedImportIssue};
+    let db = Db::open_in_memory().unwrap();
+    let pid = db.create_project("Rollback", 10, 10, "", true).unwrap();
+    db.conn().execute_batch("CREATE TRIGGER xml_abort BEFORE INSERT ON mantis_bug_table WHEN NEW.summary = 'fail' BEGIN SELECT RAISE(ABORT, 'forced failure'); END;").unwrap();
+    let item = |source_id, summary: &str| PreparedImportIssue {
+        project_id: pid,
+        reporter_id: 1,
+        category_id: 1,
+        parsed: ParsedXmlIssue {
+            source_id,
+            summary: summary.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    assert!(db
+        .import_xml_issues(1, &[item(1, "first"), item(2, "fail")])
+        .is_err());
+    assert!(db.list_bugs(pid, 0, 10).unwrap().is_empty());
+    assert_eq!(
+        db.conn()
+            .query_row("SELECT count(*) FROM mantis_bug_text_table", [], |r| r
+                .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+}

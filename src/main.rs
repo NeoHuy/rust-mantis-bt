@@ -12,24 +12,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    // Start background email dispatcher worker if SendGrid is configured
-    if let Some(mailer) = rust_mantis_bt::mailer::SendGridMailer::from_env() {
+    // Start background email dispatcher worker if SMTP or SendGrid is configured
+    if let Some(dispatcher) = rust_mantis_bt::mailer::MailDispatcher::from_env() {
         println!(
-            "SendGrid Mailer initialized (from: {} <{}>). Starting background worker (15s interval)...",
-            mailer.from_name, mailer.from_email
+            "{} initialized. Starting background worker (15s interval)...",
+            dispatcher.description()
         );
         let worker_db = db.clone();
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(15));
             loop {
                 interval.tick().await;
-                if let Err(e) = mailer.dispatch_pending_queue(&worker_db).await {
+                if let Err(e) = dispatcher.dispatch_pending_queue(&worker_db).await {
                     eprintln!("[email-worker] Error dispatching email queue: {}", e);
                 }
             }
         });
     } else {
-        println!("No SENDGRID_API_KEY provided; email background worker will not start.");
+        println!(
+            "No SMTP or SendGrid transport configured; email background worker will not start."
+        );
     }
 
     let addr_str = std::env::var("MANTIS_ADDR")

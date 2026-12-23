@@ -361,9 +361,36 @@ fn test_mcp_tools_and_rbac_dispatch() {
     // Assign dev_user to private proj with level 55
     db.set_project_user(priv_proj_id, dev_id, 55).unwrap();
 
-    // Verify all 8 tool definitions
+    // Verify all 19 tool definitions
     let tools = all_tool_definitions();
-    assert_eq!(tools.len(), 8);
+    assert_eq!(tools.len(), 19);
+    for expected in [
+        "whoami",
+        "list_projects",
+        "get_project_metadata",
+        "search_issues",
+        "get_issue",
+        "create_issue",
+        "update_issue",
+        "add_issue_note",
+        "list_tags",
+        "attach_issue_tag",
+        "detach_issue_tag",
+        "add_issue_relationship",
+        "delete_issue_relationship",
+        "list_filters",
+        "run_filter",
+        "save_filter",
+        "delete_filter",
+        "list_issue_attachments",
+        "get_attachment_metadata",
+    ] {
+        assert!(
+            tools.iter().any(|t| t.name == expected),
+            "Missing tool definition: {}",
+            expected
+        );
+    }
 
     // 1. whoami
     let res = dispatch_tool_call(&db, &rep_user, "whoami", json!({}));
@@ -623,17 +650,26 @@ fn test_mcp_tools_and_rbac_dispatch() {
         serde_json::from_str(&priv_issue_res.content[0].text).unwrap();
     let priv_issue_id = parsed_priv["issue_id"].as_i64().unwrap();
 
-    // Viewer gets denied on get_issue
-    let res = dispatch_tool_call(
+    // Viewer gets uniform "not found" on private issue (prevents ID probing)
+    let hidden_res = dispatch_tool_call(
         &db,
         &view_user,
         "get_issue",
         json!({ "issue_id": priv_issue_id }),
     );
-    assert!(res.is_error);
-    assert!(res.content[0].text.contains("Access denied to issue"));
+    assert!(hidden_res.is_error);
+    assert!(hidden_res.content[0].text.contains("not found"));
 
-    // Updater (< 55 and not reporter) gets denied on update_issue for private issue
+    let missing_res =
+        dispatch_tool_call(&db, &view_user, "get_issue", json!({ "issue_id": 999_999 }));
+    assert!(missing_res.is_error);
+    assert_eq!(
+        hidden_res.content[0].text,
+        format!("Issue #{priv_issue_id} not found")
+    );
+    assert_eq!(missing_res.content[0].text, "Issue #999999 not found");
+
+    // Updater (< 55 and not reporter) cannot view or update private issue
     let res = dispatch_tool_call(
         &db,
         &updater_user,
@@ -644,7 +680,7 @@ fn test_mcp_tools_and_rbac_dispatch() {
         }),
     );
     assert!(res.is_error);
-    assert!(res.content[0].text.contains("Access denied to issue"));
+    assert!(res.content[0].text.contains("not found"));
 
     // Viewer search_issues does NOT return priv_issue
     let res = dispatch_tool_call(
@@ -1117,4 +1153,1310 @@ fn test_mcp_mentions_on_create_issue_and_add_note() {
         overflow_note.time_tracking,
         rust_mantis_bt::models::MAX_TIME_TRACKING_MINUTES
     );
+}
+
+#[test]
+fn test_mcp_get_issue_enrichments_and_permissions() {
+    use rust_mantis_bt::mcp::tools::dispatch_tool_call;
+    use serde_json::json;
+
+    let db = Db::open_in_memory().unwrap();
+    let dev_id = db
+        .create_user("dev_enrich", "Dev", "dev@e.com", "pw", 55, true, false)
+        .unwrap();
+    let dev_user = db.get_user_by_id(dev_id).unwrap().unwrap();
+    let view_id = db
+        .create_user("view_enrich", "Viewer", "view@e.com", "pw", 10, true, false)
+        .unwrap();
+    let view_user = db.get_user_by_id(view_id).unwrap().unwrap();
+
+    let proj_id = db
+        .create_project("EnrichProj", 10, 10, "Desc", true)
+        .unwrap();
+    let cat_id = db.add_category(proj_id, "General", 0).unwrap();
+
+    let issue_id = db
+        .create_bug(
+            proj_id,
+            dev_id,
+            cat_id,
+            "Main issue",
+            "Detailed desc",
+            "Step 1",
+            "Extra info",
+            30,
+            50,
+            10,
+            "",
+            "",
+            "",
+            "",
+            10,
+        )
+        .unwrap();
+    let public_target_id = db
+        .create_bug(
+            proj_id,
+            dev_id,
+            cat_id,
+            "Public target",
+            "Target desc",
+            "",
+            "",
+            30,
+            50,
+            10,
+            "",
+            "",
+            "",
+            "",
+            10,
+        )
+        .unwrap();
+    let private_target_id = db
+        .create_bug(
+            proj_id,
+            dev_id,
+            cat_id,
+            "Private target",
+            "Secret target",
+            "",
+            "",
+            30,
+            50,
+            10,
+            "",
+            "",
+            "",
+            "",
+            50,
+        )
+        .unwrap();
+
+    // Tag
+    let tag_id = db.create_tag(dev_id, "backend", "Backend issues").unwrap();
+    db.attach_tag_to_bug(issue_id, tag_id, dev_id).unwrap();
+
+    // Relationships (one to public issue, one to private issue)
+    db.add_bug_relationship(issue_id, public_target_id, 3)
+        .unwrap();
+    db.add_bug_relationship(issue_id, private_target_id, 0)
+        .unwrap();
+
+    // Custom fields (one readable by Viewer, one restricted to Developer 55+)
+    let public_cf_id = db
+        .create_custom_field_full(
+            "Browser", 0, "", "", "", 10, 25, 0, 0, false, false, true, true, false, false, false,
+            false,
+        )
+        .unwrap();
+    let dev_cf_id = db
+        .create_custom_field_full(
+            "InternalRootCause",
+            0,
+            "",
+            "",
+            "",
+            55,
+            55,
+            0,
+            0,
+            false,
+            false,
+            true,
+            true,
+            false,
+            false,
+            false,
+            false,
+        )
+        .unwrap();
+    db.link_custom_field_to_project(public_cf_id, proj_id, 1)
+        .unwrap();
+    db.link_custom_field_to_project(dev_cf_id, proj_id, 2)
+        .unwrap();
+    db.set_custom_field_value(public_cf_id, issue_id, dev_id, "Firefox")
+        .unwrap();
+    db.set_custom_field_value(dev_cf_id, issue_id, dev_id, "Race condition")
+        .unwrap();
+
+    // Attachment (stored as DB blob when upload_dir is empty)
+    let file_id = db
+        .add_bug_file(
+            issue_id,
+            dev_id,
+            "trace.log",
+            "text/plain",
+            b"panic at line 42".to_vec(),
+            "",
+        )
+        .unwrap();
+
+    // Developer sees all backward-compatible fields + all enrichments
+    let dev_res = dispatch_tool_call(&db, &dev_user, "get_issue", json!({ "issue_id": issue_id }));
+    assert!(!dev_res.is_error);
+    let dev_json: serde_json::Value = serde_json::from_str(&dev_res.content[0].text).unwrap();
+
+    assert_eq!(dev_json["id"], issue_id);
+    assert_eq!(dev_json["summary"], "Main issue");
+    assert_eq!(dev_json["description"], "Detailed desc");
+    assert_eq!(dev_json["steps_to_reproduce"], "Step 1");
+    assert_eq!(dev_json["additional_information"], "Extra info");
+    assert!(dev_json["notes"].is_array());
+
+    assert_eq!(dev_json["tags"].as_array().unwrap().len(), 1);
+    assert_eq!(dev_json["tags"][0]["id"], tag_id);
+    assert_eq!(dev_json["tags"][0]["name"], "backend");
+
+    assert_eq!(dev_json["relationships"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        dev_json["relationships"][0]["destination_bug_id"],
+        public_target_id
+    );
+    assert_eq!(dev_json["relationships"][0]["relationship_type"], 3);
+    assert_eq!(
+        dev_json["relationships"][0]["relationship_type_name"],
+        "blocks"
+    );
+
+    assert_eq!(dev_json["custom_fields"].as_array().unwrap().len(), 2);
+    assert_eq!(dev_json["custom_fields"][0]["field_name"], "Browser");
+    assert_eq!(dev_json["custom_fields"][0]["value"], "Firefox");
+    assert_eq!(
+        dev_json["custom_fields"][1]["field_name"],
+        "InternalRootCause"
+    );
+    assert_eq!(dev_json["custom_fields"][1]["value"], "Race condition");
+
+    assert_eq!(dev_json["attachments"].as_array().unwrap().len(), 1);
+    let att = &dev_json["attachments"][0];
+    let mut att_keys: Vec<&str> = att
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    att_keys.sort();
+    assert_eq!(att_keys, vec!["date_added", "download_url", "filename"]);
+    assert_eq!(att["filename"], "trace.log");
+    assert_eq!(
+        att["download_url"],
+        format!(
+            "{}/api/rest/issues/{issue_id}/files/{file_id}?format=raw",
+            db.base_url().trim_end_matches('/')
+        )
+    );
+    assert!(att["date_added"].is_i64());
+
+    // Viewer sees public tag, public attachment, ONLY public relationship, and ONLY access_level_r<=10 CF
+    let view_res = dispatch_tool_call(
+        &db,
+        &view_user,
+        "get_issue",
+        json!({ "issue_id": issue_id }),
+    );
+    assert!(!view_res.is_error);
+    let view_json: serde_json::Value = serde_json::from_str(&view_res.content[0].text).unwrap();
+
+    assert_eq!(view_json["tags"].as_array().unwrap().len(), 1);
+    assert_eq!(view_json["relationships"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        view_json["relationships"][0]["destination_bug_id"],
+        public_target_id
+    );
+    assert_eq!(view_json["custom_fields"].as_array().unwrap().len(), 1);
+    assert_eq!(view_json["custom_fields"][0]["field_name"], "Browser");
+    assert_eq!(view_json["attachments"].as_array().unwrap().len(), 1);
+
+    // get_issue rejects 0 or negative issue_id consistently with other tools
+    for bad_id in [0, -5] {
+        let res = dispatch_tool_call(&db, &dev_user, "get_issue", json!({ "issue_id": bad_id }));
+        assert!(res.is_error);
+        assert!(res.content[0].text.contains("must be greater than 0"));
+    }
+}
+
+#[test]
+fn test_mcp_tag_tools_and_permissions() {
+    use rust_mantis_bt::mcp::tools::dispatch_tool_call;
+    use serde_json::json;
+
+    let db = Db::open_in_memory().unwrap();
+    let dev_id = db
+        .create_user("tag_dev", "Dev", "d@t.com", "pw", 55, true, false)
+        .unwrap();
+    let dev_user = db.get_user_by_id(dev_id).unwrap().unwrap();
+    let rep1_id = db
+        .create_user("tag_rep1", "Rep1", "r1@t.com", "pw", 25, true, false)
+        .unwrap();
+    let rep1_user = db.get_user_by_id(rep1_id).unwrap().unwrap();
+    let rep2_id = db
+        .create_user("tag_rep2", "Rep2", "r2@t.com", "pw", 25, true, false)
+        .unwrap();
+    let rep2_user = db.get_user_by_id(rep2_id).unwrap().unwrap();
+    let view_id = db
+        .create_user("tag_view", "View", "v@t.com", "pw", 10, true, false)
+        .unwrap();
+    let view_user = db.get_user_by_id(view_id).unwrap().unwrap();
+
+    let proj_id = db.create_project("TagProj", 10, 10, "", true).unwrap();
+    let cat_id = db.add_category(proj_id, "General", 0).unwrap();
+    let issue_id = db
+        .create_bug(
+            proj_id,
+            rep1_id,
+            cat_id,
+            "Tagged bug",
+            "Desc",
+            "",
+            "",
+            30,
+            50,
+            10,
+            "",
+            "",
+            "",
+            "",
+            10,
+        )
+        .unwrap();
+    let priv_issue_id = db
+        .create_bug(
+            proj_id,
+            dev_id,
+            cat_id,
+            "Private bug",
+            "Desc",
+            "",
+            "",
+            30,
+            50,
+            10,
+            "",
+            "",
+            "",
+            "",
+            50,
+        )
+        .unwrap();
+
+    // Validation checks on attach_issue_tag
+    let res = dispatch_tool_call(
+        &db,
+        &rep1_user,
+        "attach_issue_tag",
+        json!({ "issue_id": issue_id }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("Must provide either"));
+
+    let res = dispatch_tool_call(
+        &db,
+        &rep1_user,
+        "attach_issue_tag",
+        json!({ "issue_id": issue_id, "tag_id": 1, "tag_name": "foo" }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("not both"));
+
+    let res = dispatch_tool_call(
+        &db,
+        &rep1_user,
+        "attach_issue_tag",
+        json!({ "issue_id": issue_id, "tag_name": "bad,tag" }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("commas"));
+
+    let res = dispatch_tool_call(
+        &db,
+        &rep1_user,
+        "attach_issue_tag",
+        json!({ "issue_id": issue_id, "tag_id": 9999 }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("not found"));
+
+    // Viewer cannot attach tag
+    let res = dispatch_tool_call(
+        &db,
+        &view_user,
+        "attach_issue_tag",
+        json!({ "issue_id": issue_id, "tag_name": "viewer-tag" }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("Permission Denied"));
+
+    // Reporter cannot attach tag to private issue they did not report (uniform not found)
+    let res = dispatch_tool_call(
+        &db,
+        &rep1_user,
+        "attach_issue_tag",
+        json!({ "issue_id": priv_issue_id, "tag_name": "secret-tag" }),
+    );
+    assert!(res.is_error);
+    assert_eq!(
+        res.content[0].text,
+        format!("Issue #{priv_issue_id} not found")
+    );
+
+    // Reporter attaches by tag_name (creates tag and attaches)
+    let res = dispatch_tool_call(
+        &db,
+        &rep1_user,
+        "attach_issue_tag",
+        json!({ "issue_id": issue_id, "tag_name": "regression" }),
+    );
+    assert!(!res.is_error);
+    let attach_json: serde_json::Value = serde_json::from_str(&res.content[0].text).unwrap();
+    let tag1_id = attach_json["tag_id"].as_i64().unwrap();
+    assert_eq!(attach_json["tag_name"], "regression");
+    assert_eq!(attach_json["attached"], true);
+
+    // Developer creates second tag and attaches by tag_id
+    let tag2_id = db.create_tag(dev_id, "urgent-fix", "Urgent").unwrap();
+    let res = dispatch_tool_call(
+        &db,
+        &dev_user,
+        "attach_issue_tag",
+        json!({ "issue_id": issue_id, "tag_id": tag2_id }),
+    );
+    assert!(!res.is_error);
+
+    // list_tags returns both with issue_count = 1
+    let list_res = dispatch_tool_call(&db, &view_user, "list_tags", json!({}));
+    assert!(!list_res.is_error);
+    let list_json: serde_json::Value = serde_json::from_str(&list_res.content[0].text).unwrap();
+    let tags_arr = list_json["tags"].as_array().unwrap();
+    assert_eq!(tags_arr.len(), 2);
+    assert!(tags_arr
+        .iter()
+        .any(|t| t["name"] == "regression" && t["issue_count"] == 1));
+    assert!(tags_arr
+        .iter()
+        .any(|t| t["name"] == "urgent-fix" && t["issue_count"] == 1));
+
+    // search_issues by tag_id
+    let search_res = dispatch_tool_call(
+        &db,
+        &view_user,
+        "search_issues",
+        json!({ "project_id": proj_id, "tag_id": tag1_id }),
+    );
+    assert!(!search_res.is_error);
+    let search_json: serde_json::Value = serde_json::from_str(&search_res.content[0].text).unwrap();
+    assert_eq!(search_json["total"], 1);
+    assert_eq!(search_json["issues"][0]["id"], issue_id);
+
+    // detach_issue_tag permissions:
+    // rep2 cannot detach tag attached by rep1
+    let res = dispatch_tool_call(
+        &db,
+        &rep2_user,
+        "detach_issue_tag",
+        json!({ "issue_id": issue_id, "tag_id": tag1_id }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("Developer (55)"));
+
+    // rep1 CAN detach tag attached by rep1
+    let res = dispatch_tool_call(
+        &db,
+        &rep1_user,
+        "detach_issue_tag",
+        json!({ "issue_id": issue_id, "tag_id": tag1_id }),
+    );
+    assert!(!res.is_error);
+
+    // Detaching again returns not attached error
+    let res = dispatch_tool_call(
+        &db,
+        &dev_user,
+        "detach_issue_tag",
+        json!({ "issue_id": issue_id, "tag_id": tag1_id }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("not attached"));
+
+    // Developer can detach any tag
+    let res = dispatch_tool_call(
+        &db,
+        &dev_user,
+        "detach_issue_tag",
+        json!({ "issue_id": issue_id, "tag_id": tag2_id }),
+    );
+    assert!(!res.is_error);
+    assert!(db.list_bug_tags(issue_id).unwrap().is_empty());
+}
+
+#[test]
+fn test_mcp_relationship_tools_and_permissions() {
+    use rust_mantis_bt::mcp::tools::dispatch_tool_call;
+    use serde_json::json;
+
+    let db = Db::open_in_memory().unwrap();
+    let dev_id = db
+        .create_user("rel_dev", "Dev", "d@r.com", "pw", 55, true, false)
+        .unwrap();
+    let dev_user = db.get_user_by_id(dev_id).unwrap().unwrap();
+    let updater_id = db
+        .create_user("rel_upd", "Upd", "u@r.com", "pw", 40, true, false)
+        .unwrap();
+    let updater_user = db.get_user_by_id(updater_id).unwrap().unwrap();
+
+    let pub_proj = db.create_project("RelPub", 10, 10, "", true).unwrap();
+    let pub_cat = db.add_category(pub_proj, "General", 0).unwrap();
+    let priv_proj = db.create_project("RelPriv", 10, 50, "", true).unwrap();
+    let priv_cat = db.add_category(priv_proj, "Secret", 0).unwrap();
+    let admin_id = 1;
+
+    let bug_a = db
+        .create_bug(
+            pub_proj, dev_id, pub_cat, "Bug A", "Desc", "", "", 30, 50, 10, "", "", "", "", 10,
+        )
+        .unwrap();
+    let bug_b = db
+        .create_bug(
+            pub_proj, dev_id, pub_cat, "Bug B", "Desc", "", "", 30, 50, 10, "", "", "", "", 10,
+        )
+        .unwrap();
+    let bug_priv = db
+        .create_bug(
+            priv_proj, admin_id, priv_cat, "Priv Bug", "Desc", "", "", 30, 50, 10, "", "", "", "",
+            10,
+        )
+        .unwrap();
+
+    // Updater (40 < 55) cannot add relationship
+    let res = dispatch_tool_call(
+        &db,
+        &updater_user,
+        "add_issue_relationship",
+        json!({ "issue_id": bug_a, "target_issue_id": bug_b, "relationship_type": 3 }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("Permission Denied"));
+
+    // Validation: self-relationship & invalid type
+    let res = dispatch_tool_call(
+        &db,
+        &dev_user,
+        "add_issue_relationship",
+        json!({ "issue_id": bug_a, "target_issue_id": bug_a, "relationship_type": 0 }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("itself"));
+
+    let res = dispatch_tool_call(
+        &db,
+        &dev_user,
+        "add_issue_relationship",
+        json!({ "issue_id": bug_a, "target_issue_id": bug_b, "relationship_type": 99 }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("between 0 and 6"));
+
+    // Developer without access to private target project gets uniform not found for bug_priv
+    let res = dispatch_tool_call(
+        &db,
+        &dev_user,
+        "add_issue_relationship",
+        json!({ "issue_id": bug_a, "target_issue_id": bug_priv, "relationship_type": 0 }),
+    );
+    assert!(res.is_error);
+    assert_eq!(
+        res.content[0].text,
+        format!("Target issue #{bug_priv} not found")
+    );
+
+    // Developer adds valid relationship
+    let res = dispatch_tool_call(
+        &db,
+        &dev_user,
+        "add_issue_relationship",
+        json!({ "issue_id": bug_a, "target_issue_id": bug_b, "relationship_type": 3 }),
+    );
+    assert!(!res.is_error);
+    let created: serde_json::Value = serde_json::from_str(&res.content[0].text).unwrap();
+    let rel_id = created["relationship_id"].as_i64().unwrap();
+    assert_eq!(created["relationship_type_name"], "blocks");
+    assert_eq!(created["created"], true);
+
+    // Duplicate relationship rejected
+    let res = dispatch_tool_call(
+        &db,
+        &dev_user,
+        "add_issue_relationship",
+        json!({ "issue_id": bug_a, "target_issue_id": bug_b, "relationship_type": 3 }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("already exists"));
+
+    // Updater cannot delete relationship
+    let res = dispatch_tool_call(
+        &db,
+        &updater_user,
+        "delete_issue_relationship",
+        json!({ "relationship_id": rel_id }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("Permission Denied"));
+
+    // Developer deletes relationship
+    let res = dispatch_tool_call(
+        &db,
+        &dev_user,
+        "delete_issue_relationship",
+        json!({ "relationship_id": rel_id }),
+    );
+    assert!(!res.is_error);
+    let del_json: serde_json::Value = serde_json::from_str(&res.content[0].text).unwrap();
+    assert_eq!(del_json["deleted"], true);
+    assert!(db.list_bug_relationships(bug_a).unwrap().is_empty());
+
+    // Deleting again returns not found
+    let res = dispatch_tool_call(
+        &db,
+        &dev_user,
+        "delete_issue_relationship",
+        json!({ "relationship_id": rel_id }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("not found"));
+}
+
+#[test]
+fn test_mcp_filter_tools_and_permissions() {
+    use rust_mantis_bt::mcp::tools::dispatch_tool_call;
+    use rust_mantis_bt::models::BugFilter;
+    use serde_json::json;
+
+    let db = Db::open_in_memory().unwrap();
+    let admin = db.get_user_by_id(1).unwrap().unwrap();
+    let mgr_id = db
+        .create_user("flt_mgr", "Mgr", "m@f.com", "pw", 70, true, false)
+        .unwrap();
+    let mgr_user = db.get_user_by_id(mgr_id).unwrap().unwrap();
+    let rep_id = db
+        .create_user("flt_rep", "Rep", "r@f.com", "pw", 25, true, false)
+        .unwrap();
+    let rep_user = db.get_user_by_id(rep_id).unwrap().unwrap();
+    let rep2_id = db
+        .create_user("flt_rep2", "Rep2", "r2@f.com", "pw", 25, true, false)
+        .unwrap();
+    let rep2_user = db.get_user_by_id(rep2_id).unwrap().unwrap();
+    let view_id = db
+        .create_user("flt_view", "View", "v@f.com", "pw", 10, true, false)
+        .unwrap();
+    let view_user = db.get_user_by_id(view_id).unwrap().unwrap();
+
+    let proj_id = db.create_project("FilterProj", 10, 10, "", true).unwrap();
+    let cat_id = db.add_category(proj_id, "General", 0).unwrap();
+    let priv_proj_id = db
+        .create_project("FilterPrivProj", 10, 50, "", true)
+        .unwrap();
+
+    let b1 = db
+        .create_bug(
+            proj_id,
+            rep_id,
+            cat_id,
+            "Alpha crash",
+            "Desc",
+            "",
+            "",
+            50,
+            70,
+            10,
+            "",
+            "",
+            "",
+            "",
+            10,
+        )
+        .unwrap();
+    let _b2 = db
+        .create_bug(
+            proj_id,
+            rep_id,
+            cat_id,
+            "Beta minor",
+            "Desc",
+            "",
+            "",
+            20,
+            50,
+            10,
+            "",
+            "",
+            "",
+            "",
+            10,
+        )
+        .unwrap();
+
+    // Validation & permission checks on save_filter
+    let res = dispatch_tool_call(
+        &db,
+        &view_user,
+        "save_filter",
+        json!({ "name": "ViewerFilter", "project_id": proj_id }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("Reporter (25)"));
+
+    let res = dispatch_tool_call(&db, &rep_user, "save_filter", json!({ "name": "   " }));
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("cannot be empty"));
+
+    let res = dispatch_tool_call(
+        &db,
+        &rep_user,
+        "save_filter",
+        json!({ "name": "PubAttempt", "project_id": proj_id, "is_public": true }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("Manager (70)"));
+
+    let res = dispatch_tool_call(
+        &db,
+        &rep_user,
+        "save_filter",
+        json!({ "name": "BadSort", "project_id": proj_id, "sort": "invalid_col" }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("Invalid sort key"));
+
+    let res = dispatch_tool_call(
+        &db,
+        &rep_user,
+        "save_filter",
+        json!({ "name": "BadDir", "project_id": proj_id, "dir": "sideways" }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("'asc' or 'desc'"));
+
+    // Reporter saves private filter
+    let res = dispatch_tool_call(
+        &db,
+        &rep_user,
+        "save_filter",
+        json!({
+            "name": "High Severity",
+            "project_id": proj_id,
+            "severity": 70,
+            "sort": "id",
+            "dir": "asc"
+        }),
+    );
+    assert!(!res.is_error);
+    let priv_flt: serde_json::Value = serde_json::from_str(&res.content[0].text).unwrap();
+    let priv_flt_id = priv_flt["filter_id"].as_i64().unwrap();
+
+    // Manager saves public filter
+    let res = dispatch_tool_call(
+        &db,
+        &mgr_user,
+        "save_filter",
+        json!({
+            "name": "All Public",
+            "project_id": proj_id,
+            "is_public": true,
+            "statuses": [10, 50]
+        }),
+    );
+    assert!(!res.is_error);
+    let pub_flt: serde_json::Value = serde_json::from_str(&res.content[0].text).unwrap();
+    let pub_flt_id = pub_flt["filter_id"].as_i64().unwrap();
+
+    // Seed a public filter on private project (should not be visible/runnable by rep_user)
+    let priv_proj_flt_id = db
+        .save_filter(
+            admin.id,
+            priv_proj_id,
+            true,
+            "Secret Proj Filter",
+            &BugFilter {
+                project_id: Some(priv_proj_id),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+    // list_filters: rep2 sees public filter on proj_id, NOT rep1's private filter, NOT priv_proj filter
+    let res = dispatch_tool_call(
+        &db,
+        &rep2_user,
+        "list_filters",
+        json!({ "project_id": proj_id }),
+    );
+    assert!(!res.is_error);
+    let list_json: serde_json::Value = serde_json::from_str(&res.content[0].text).unwrap();
+    let filters = list_json["filters"].as_array().unwrap();
+    assert_eq!(filters.len(), 1);
+    assert_eq!(filters[0]["id"], pub_flt_id);
+
+    // rep1 sees both their private filter and the public filter
+    let res = dispatch_tool_call(&db, &rep_user, "list_filters", json!({}));
+    assert!(!res.is_error);
+    let rep_list: serde_json::Value = serde_json::from_str(&res.content[0].text).unwrap();
+    assert_eq!(rep_list["filters"].as_array().unwrap().len(), 2);
+
+    // run_filter: rep2 cannot run rep1's private filter
+    let res = dispatch_tool_call(
+        &db,
+        &rep2_user,
+        "run_filter",
+        json!({ "filter_id": priv_flt_id }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("Permission Denied"));
+
+    // rep1 cannot run filter on inaccessible private project
+    let res = dispatch_tool_call(
+        &db,
+        &rep_user,
+        "run_filter",
+        json!({ "filter_id": priv_proj_flt_id }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("Permission Denied"));
+
+    // rep1 runs own private filter -> returns only Alpha crash (b1)
+    let res = dispatch_tool_call(
+        &db,
+        &rep_user,
+        "run_filter",
+        json!({ "filter_id": priv_flt_id }),
+    );
+    assert!(!res.is_error);
+    let run_json: serde_json::Value = serde_json::from_str(&res.content[0].text).unwrap();
+    assert_eq!(run_json["total"], 1);
+    assert_eq!(run_json["issues"][0]["id"], b1);
+
+    // Huge page values saturate cleanly instead of overflowing/panicking
+    let huge_search = dispatch_tool_call(
+        &db,
+        &rep_user,
+        "search_issues",
+        json!({ "project_id": proj_id, "page": u64::MAX, "limit": 25 }),
+    );
+    assert!(!huge_search.is_error);
+    let huge_search_json: serde_json::Value =
+        serde_json::from_str(&huge_search.content[0].text).unwrap();
+    assert_eq!(huge_search_json["issues"].as_array().unwrap().len(), 0);
+
+    let huge_filter = dispatch_tool_call(
+        &db,
+        &rep_user,
+        "run_filter",
+        json!({ "filter_id": priv_flt_id, "page": u64::MAX, "limit": 25 }),
+    );
+    assert!(!huge_filter.is_error);
+    let huge_filter_json: serde_json::Value =
+        serde_json::from_str(&huge_filter.content[0].text).unwrap();
+    assert_eq!(huge_filter_json["issues"].as_array().unwrap().len(), 0);
+
+    // Invalid pagination values (0, negative, non-integer) are rejected cleanly
+    for (bad_args, expected_err) in [
+        (
+            json!({ "project_id": proj_id, "limit": 0 }),
+            "Parameter 'limit' must be a positive integer",
+        ),
+        (
+            json!({ "project_id": proj_id, "limit": -1 }),
+            "Parameter 'limit' must be a positive integer",
+        ),
+        (
+            json!({ "project_id": proj_id, "page": 0 }),
+            "Parameter 'page' must be a positive integer",
+        ),
+        (
+            json!({ "project_id": proj_id, "page": "abc" }),
+            "Parameter 'page' must be a positive integer",
+        ),
+    ] {
+        let res = dispatch_tool_call(&db, &rep_user, "search_issues", bad_args);
+        assert!(res.is_error);
+        assert_eq!(res.content[0].text, expected_err);
+    }
+    for (bad_args, expected_err) in [
+        (
+            json!({ "filter_id": priv_flt_id, "limit": 0 }),
+            "Parameter 'limit' must be a positive integer",
+        ),
+        (
+            json!({ "filter_id": priv_flt_id, "limit": -1 }),
+            "Parameter 'limit' must be a positive integer",
+        ),
+        (
+            json!({ "filter_id": priv_flt_id, "page": 0 }),
+            "Parameter 'page' must be a positive integer",
+        ),
+        (
+            json!({ "filter_id": priv_flt_id, "page": "abc" }),
+            "Parameter 'page' must be a positive integer",
+        ),
+    ] {
+        let res = dispatch_tool_call(&db, &rep_user, "run_filter", bad_args);
+        assert!(res.is_error);
+        assert_eq!(res.content[0].text, expected_err);
+    }
+
+    // delete_filter permissions:
+    // Manager cannot delete rep1's private filter
+    let res = dispatch_tool_call(
+        &db,
+        &mgr_user,
+        "delete_filter",
+        json!({ "filter_id": priv_flt_id }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("Permission Denied"));
+
+    // rep2 cannot delete manager's public filter
+    let res = dispatch_tool_call(
+        &db,
+        &rep2_user,
+        "delete_filter",
+        json!({ "filter_id": pub_flt_id }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("Permission Denied"));
+
+    // Admin can delete rep1's private filter; Manager can delete public filter
+    let res = dispatch_tool_call(
+        &db,
+        &admin,
+        "delete_filter",
+        json!({ "filter_id": priv_flt_id }),
+    );
+    assert!(!res.is_error);
+    assert!(db.get_filter(priv_flt_id).unwrap().is_none());
+
+    let res = dispatch_tool_call(
+        &db,
+        &mgr_user,
+        "delete_filter",
+        json!({ "filter_id": pub_flt_id }),
+    );
+    assert!(!res.is_error);
+    assert!(db.get_filter(pub_flt_id).unwrap().is_none());
+}
+
+#[test]
+fn test_mcp_attachment_metadata_tools_and_permissions() {
+    use rust_mantis_bt::mcp::tools::dispatch_tool_call;
+    use serde_json::json;
+
+    let db = Db::open_in_memory().unwrap();
+    let dev_id = db
+        .create_user("att_dev", "Dev", "d@a.com", "pw", 55, true, false)
+        .unwrap();
+    let dev_user = db.get_user_by_id(dev_id).unwrap().unwrap();
+    let view_id = db
+        .create_user("att_view", "View", "v@a.com", "pw", 10, true, false)
+        .unwrap();
+    let view_user = db.get_user_by_id(view_id).unwrap().unwrap();
+
+    let proj_id = db.create_project("AttachProj", 10, 10, "", true).unwrap();
+    let cat_id = db.add_category(proj_id, "General", 0).unwrap();
+
+    let pub_bug = db
+        .create_bug(
+            proj_id, dev_id, cat_id, "Pub bug", "Desc", "", "", 30, 50, 10, "", "", "", "", 10,
+        )
+        .unwrap();
+    let priv_bug = db
+        .create_bug(
+            proj_id, dev_id, cat_id, "Priv bug", "Desc", "", "", 30, 50, 10, "", "", "", "", 50,
+        )
+        .unwrap();
+
+    let pub_file_id = db
+        .add_bug_file(
+            pub_bug,
+            dev_id,
+            "screenshot.png",
+            "image/png",
+            vec![1, 2, 3, 4],
+            "",
+        )
+        .unwrap();
+    let priv_file_id = db
+        .add_bug_file(
+            priv_bug,
+            dev_id,
+            "secret.txt",
+            "text/plain",
+            b"confidential".to_vec(),
+            "",
+        )
+        .unwrap();
+
+    let base_url = db.base_url().trim_end_matches('/');
+    let expected_pub_url =
+        format!("{base_url}/api/rest/issues/{pub_bug}/files/{pub_file_id}?format=raw");
+
+    // Viewer can list & inspect attachment metadata on public issue
+    let res = dispatch_tool_call(
+        &db,
+        &view_user,
+        "list_issue_attachments",
+        json!({ "issue_id": pub_bug }),
+    );
+    assert!(!res.is_error);
+    let list_json: serde_json::Value = serde_json::from_str(&res.content[0].text).unwrap();
+    let atts = list_json["attachments"].as_array().unwrap();
+    assert_eq!(atts.len(), 1);
+    let full_meta_keys = vec![
+        "date_added",
+        "description",
+        "download_url",
+        "file_type",
+        "filename",
+        "filesize",
+        "id",
+        "issue_id",
+        "title",
+        "user_id",
+    ];
+    let mut list_keys: Vec<&str> = atts[0]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    list_keys.sort();
+    assert_eq!(list_keys, full_meta_keys);
+    assert_eq!(atts[0]["id"], pub_file_id);
+    assert_eq!(atts[0]["filename"], "screenshot.png");
+    assert_eq!(atts[0]["filesize"], 4);
+    assert_eq!(atts[0]["file_type"], "image/png");
+    assert_eq!(atts[0]["download_url"], expected_pub_url);
+    assert!(atts[0].get("content").is_none());
+    assert!(atts[0].get("diskfile").is_none());
+
+    let res = dispatch_tool_call(
+        &db,
+        &view_user,
+        "get_attachment_metadata",
+        json!({ "attachment_id": pub_file_id }),
+    );
+    assert!(!res.is_error);
+    let meta_json: serde_json::Value = serde_json::from_str(&res.content[0].text).unwrap();
+    let mut meta_keys: Vec<&str> = meta_json
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    meta_keys.sort();
+    assert_eq!(meta_keys, full_meta_keys);
+    assert_eq!(meta_json["id"], pub_file_id);
+    assert_eq!(meta_json["issue_id"], pub_bug);
+    assert_eq!(meta_json["filename"], "screenshot.png");
+    assert_eq!(meta_json["download_url"], expected_pub_url);
+
+    // Viewer gets uniform "not found" on private issue's attachments (prevents ID probing)
+    let hidden_list_res = dispatch_tool_call(
+        &db,
+        &view_user,
+        "list_issue_attachments",
+        json!({ "issue_id": priv_bug }),
+    );
+    let missing_list_res = dispatch_tool_call(
+        &db,
+        &view_user,
+        "list_issue_attachments",
+        json!({ "issue_id": 999_999 }),
+    );
+    assert!(hidden_list_res.is_error);
+    assert!(missing_list_res.is_error);
+    assert_eq!(
+        hidden_list_res.content[0].text,
+        format!("Issue #{priv_bug} not found")
+    );
+    assert_eq!(missing_list_res.content[0].text, "Issue #999999 not found");
+
+    let hidden_att_res = dispatch_tool_call(
+        &db,
+        &view_user,
+        "get_attachment_metadata",
+        json!({ "attachment_id": priv_file_id }),
+    );
+    let missing_att_res = dispatch_tool_call(
+        &db,
+        &view_user,
+        "get_attachment_metadata",
+        json!({ "attachment_id": 999_999 }),
+    );
+    assert!(hidden_att_res.is_error);
+    assert!(missing_att_res.is_error);
+    assert_eq!(
+        hidden_att_res.content[0].text,
+        format!("Attachment #{priv_file_id} not found")
+    );
+    assert_eq!(
+        missing_att_res.content[0].text,
+        "Attachment #999999 not found"
+    );
+
+    // Developer can inspect private issue's attachment metadata
+    let res = dispatch_tool_call(
+        &db,
+        &dev_user,
+        "get_attachment_metadata",
+        json!({ "attachment_id": priv_file_id }),
+    );
+    assert!(!res.is_error);
+    let priv_meta: serde_json::Value = serde_json::from_str(&res.content[0].text).unwrap();
+    assert_eq!(priv_meta["filename"], "secret.txt");
+    assert_eq!(priv_meta["filesize"], 12);
+
+    // Validation errors
+    let res = dispatch_tool_call(
+        &db,
+        &dev_user,
+        "get_attachment_metadata",
+        json!({ "attachment_id": 99999 }),
+    );
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("not found"));
+
+    let res = dispatch_tool_call(&db, &dev_user, "list_tags", json!(["not", "an", "object"]));
+    assert!(res.is_error);
+    assert!(res.content[0].text.contains("must be a JSON object"));
+}
+
+#[tokio::test]
+async fn test_mcp_get_issue_attachment_download_urls() {
+    use rust_mantis_bt::mcp::tools::dispatch_tool_call;
+    use serde_json::json;
+
+    struct TempDirGuard(std::path::PathBuf);
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let db = Db::open_in_memory().unwrap();
+    let dev_id = db
+        .create_user("dl_dev", "Dev", "dldev@a.com", "pw", 55, true, false)
+        .unwrap();
+    let rep_id = db
+        .create_user("dl_rep", "Rep", "dlrep@a.com", "pw", 25, true, false)
+        .unwrap();
+    let dev_user = db.get_user_by_id(dev_id).unwrap().unwrap();
+    let rep_user = db.get_user_by_id(rep_id).unwrap().unwrap();
+
+    let (_, dev_token) = db.create_api_token(dev_id, "Dev MCP Token").unwrap();
+    let (_, rep_token) = db.create_api_token(rep_id, "Rep MCP Token").unwrap();
+
+    let proj_id = db.create_project("DownloadProj", 10, 10, "", true).unwrap();
+    let cat_id = db.add_category(proj_id, "General", 0).unwrap();
+
+    let pub_bug = db
+        .create_bug(
+            proj_id, dev_id, cat_id, "Pub bug", "Desc", "", "", 30, 50, 10, "", "", "", "", 10,
+        )
+        .unwrap();
+    let priv_bug = db
+        .create_bug(
+            proj_id, dev_id, cat_id, "Priv bug", "Desc", "", "", 30, 50, 10, "", "", "", "", 50,
+        )
+        .unwrap();
+
+    let db_bytes = b"\x89PNG\r\n\x1a\n\x00\xffdb-attachment-bytes".to_vec();
+    let db_file_id = db
+        .add_bug_file(
+            pub_bug,
+            dev_id,
+            "db_image.png",
+            "image/png",
+            db_bytes.clone(),
+            "",
+        )
+        .unwrap();
+
+    let disk_dir =
+        TempDirGuard(std::env::temp_dir().join(format!("mantis_mcp_dl_{}", rand::random::<u64>())));
+    let disk_bytes = b"disk-attachment-\x00\xfe\xff-payload\nline2".to_vec();
+    let disk_file_id = db
+        .add_bug_file(
+            pub_bug,
+            dev_id,
+            "disk_dump.bin",
+            "application/octet-stream",
+            disk_bytes.clone(),
+            disk_dir.0.to_str().unwrap(),
+        )
+        .unwrap();
+
+    let priv_bytes = b"top-secret-file".to_vec();
+    let priv_file_id = db
+        .add_bug_file(
+            priv_bug,
+            dev_id,
+            "secret.txt",
+            "text/plain",
+            priv_bytes.clone(),
+            "",
+        )
+        .unwrap();
+
+    let app = build_router(db.clone());
+    let base_url = db.base_url().trim_end_matches('/');
+
+    // 1. Authorized user gets download_url for both DB and disk attachments from get_issue
+    let res = dispatch_tool_call(&db, &rep_user, "get_issue", json!({ "issue_id": pub_bug }));
+    assert!(!res.is_error);
+    let issue_json: serde_json::Value = serde_json::from_str(&res.content[0].text).unwrap();
+    let attachments = issue_json["attachments"].as_array().unwrap();
+    assert_eq!(attachments.len(), 2);
+    for att in attachments {
+        let mut keys: Vec<&str> = att
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort();
+        assert_eq!(keys, vec!["date_added", "download_url", "filename"]);
+        assert!(att["date_added"].is_i64());
+    }
+
+    let db_att = attachments
+        .iter()
+        .find(|a| a["filename"] == "db_image.png")
+        .unwrap();
+    let disk_att = attachments
+        .iter()
+        .find(|a| a["filename"] == "disk_dump.bin")
+        .unwrap();
+
+    let db_url = db_att["download_url"].as_str().unwrap();
+    let disk_url = disk_att["download_url"].as_str().unwrap();
+    assert_eq!(
+        db_url,
+        format!("{base_url}/api/rest/issues/{pub_bug}/files/{db_file_id}?format=raw")
+    );
+    assert_eq!(
+        disk_url,
+        format!("{base_url}/api/rest/issues/{pub_bug}/files/{disk_file_id}?format=raw")
+    );
+    assert!(!db_url.contains(&rep_token));
+    assert!(!disk_url.contains(&rep_token));
+
+    // Download DB-stored file through router with Bearer token
+    let db_path = db_url.strip_prefix(base_url).unwrap();
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(db_path)
+                .header("authorization", format!("Bearer {rep_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let fetched_db = axum::body::to_bytes(resp.into_body(), 1024 * 64)
+        .await
+        .unwrap();
+    assert_eq!(fetched_db.as_ref(), db_bytes.as_slice());
+
+    // Download disk-stored file through router with Bearer token
+    let disk_path = disk_url.strip_prefix(base_url).unwrap();
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(disk_path)
+                .header("authorization", format!("Bearer {rep_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let fetched_disk = axum::body::to_bytes(resp.into_body(), 1024 * 64)
+        .await
+        .unwrap();
+    assert_eq!(fetched_disk.as_ref(), disk_bytes.as_slice());
+
+    // 2. Request without Bearer token returns 401 Unauthorized
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(db_path)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    // 3. User without view permission cannot get link from get_issue and cannot download file
+    let denied_issue =
+        dispatch_tool_call(&db, &rep_user, "get_issue", json!({ "issue_id": priv_bug }));
+    assert!(denied_issue.is_error);
+    assert_eq!(
+        denied_issue.content[0].text,
+        format!("Issue #{priv_bug} not found")
+    );
+
+    // Developer can get the private issue's download_url and download the file
+    let priv_issue_res =
+        dispatch_tool_call(&db, &dev_user, "get_issue", json!({ "issue_id": priv_bug }));
+    assert!(!priv_issue_res.is_error);
+    let priv_issue_json: serde_json::Value =
+        serde_json::from_str(&priv_issue_res.content[0].text).unwrap();
+    let priv_url = priv_issue_json["attachments"][0]["download_url"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        priv_url,
+        format!("{base_url}/api/rest/issues/{priv_bug}/files/{priv_file_id}?format=raw")
+    );
+    let priv_path = priv_url.strip_prefix(base_url).unwrap();
+
+    let dev_dl = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(priv_path)
+                .header("authorization", format!("Bearer {dev_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(dev_dl.status(), StatusCode::OK);
+    let fetched_priv = axum::body::to_bytes(dev_dl.into_body(), 1024 * 64)
+        .await
+        .unwrap();
+    assert_eq!(fetched_priv.as_ref(), priv_bytes.as_slice());
+
+    // Unauthorized user attempting to download the private attachment URL directly is rejected
+    let rep_dl = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(priv_path)
+                .header("authorization", format!("Bearer {rep_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rep_dl.status(), StatusCode::FORBIDDEN);
 }

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 pub use crate::models::{
@@ -38,11 +39,42 @@ pub fn sanitize_lang_class(lang: &str) -> String {
         .collect()
 }
 
+fn push_html_escaped(out: &mut String, s: &str) {
+    let bytes = s.as_bytes();
+    let mut last = 0;
+    for (i, &b) in bytes.iter().enumerate() {
+        let esc = match b {
+            b'&' => "&amp;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            b'"' => "&quot;",
+            b'\'' => "&#x27;",
+            _ => continue,
+        };
+        if i > last {
+            out.push_str(&s[last..i]);
+        }
+        out.push_str(esc);
+        last = i + 1;
+    }
+    if last < bytes.len() {
+        out.push_str(&s[last..]);
+    }
+}
+
+fn starts_with_ascii_ci(chars: &[char], pat: &[u8]) -> bool {
+    chars.len() >= pat.len()
+        && chars[..pat.len()]
+            .iter()
+            .zip(pat)
+            .all(|(&c, &b)| c.is_ascii() && (c as u8).eq_ignore_ascii_case(&b))
+}
+
 fn push_hl_span(out: &mut String, cls: &str, raw_slice: &str) {
     out.push_str("<span class=\"");
     out.push_str(cls);
     out.push_str("\">");
-    out.push_str(&html_escape(raw_slice));
+    push_html_escaped(out, raw_slice);
     out.push_str("</span>");
 }
 
@@ -661,7 +693,7 @@ fn highlight_code_spec(raw_code: &str, spec: &LangSpec) -> String {
         for &prefix in spec.line_comments {
             if bytes[i..].starts_with(prefix.as_bytes()) {
                 if i > plain_start {
-                    out.push_str(&html_escape(&raw_code[plain_start..i]));
+                    push_html_escaped(&mut out, &raw_code[plain_start..i]);
                 }
                 let start = i;
                 i += prefix.len();
@@ -681,7 +713,7 @@ fn highlight_code_spec(raw_code: &str, spec: &LangSpec) -> String {
         // Block comments /* ... */
         if spec.block_comment && bytes[i..].starts_with(b"/*") {
             if i > plain_start {
-                out.push_str(&html_escape(&raw_code[plain_start..i]));
+                push_html_escaped(&mut out, &raw_code[plain_start..i]);
             }
             let start = i;
             i += 2;
@@ -699,7 +731,7 @@ fn highlight_code_spec(raw_code: &str, spec: &LangSpec) -> String {
             && (bytes[i..].starts_with(b"\"\"\"") || bytes[i..].starts_with(b"'''"))
         {
             if i > plain_start {
-                out.push_str(&html_escape(&raw_code[plain_start..i]));
+                push_html_escaped(&mut out, &raw_code[plain_start..i]);
             }
             let quote = bytes[i];
             let delim = [quote, quote, quote];
@@ -724,7 +756,7 @@ fn highlight_code_spec(raw_code: &str, spec: &LangSpec) -> String {
         // Double-quoted strings (stop at newline so unclosed quotes don't color the rest of the block)
         if bytes[i] == b'"' {
             if i > plain_start {
-                out.push_str(&html_escape(&raw_code[plain_start..i]));
+                push_html_escaped(&mut out, &raw_code[plain_start..i]);
             }
             let end = scan_quoted_string(bytes, i, b'"', false, false);
             push_hl_span(&mut out, "hl-str", &raw_code[i..end]);
@@ -736,7 +768,7 @@ fn highlight_code_spec(raw_code: &str, spec: &LangSpec) -> String {
         // Backtick strings (JS/TS/Go, may span lines)
         if spec.backtick_strings && bytes[i] == b'`' {
             if i > plain_start {
-                out.push_str(&html_escape(&raw_code[plain_start..i]));
+                push_html_escaped(&mut out, &raw_code[plain_start..i]);
             }
             let end = scan_quoted_string(bytes, i, b'`', false, true);
             push_hl_span(&mut out, "hl-str", &raw_code[i..end]);
@@ -749,7 +781,7 @@ fn highlight_code_spec(raw_code: &str, spec: &LangSpec) -> String {
         if bytes[i] == b'\'' {
             if spec.single_quote_strings {
                 if i > plain_start {
-                    out.push_str(&html_escape(&raw_code[plain_start..i]));
+                    push_html_escaped(&mut out, &raw_code[plain_start..i]);
                 }
                 let end = scan_quoted_string(bytes, i, b'\'', spec.case_insensitive_kw, false);
                 push_hl_span(&mut out, "hl-str", &raw_code[i..end]);
@@ -792,7 +824,7 @@ fn highlight_code_spec(raw_code: &str, spec: &LangSpec) -> String {
 
                 if let Some(end) = found_close {
                     if i > plain_start {
-                        out.push_str(&html_escape(&raw_code[plain_start..i]));
+                        push_html_escaped(&mut out, &raw_code[plain_start..i]);
                     }
                     push_hl_span(&mut out, "hl-str", &raw_code[i..end]);
                     i = end;
@@ -807,7 +839,7 @@ fn highlight_code_spec(raw_code: &str, spec: &LangSpec) -> String {
         // Rust attributes: #[...] or #![...]
         if spec.rust_attrs && (bytes[i..].starts_with(b"#[") || bytes[i..].starts_with(b"#![")) {
             if i > plain_start {
-                out.push_str(&html_escape(&raw_code[plain_start..i]));
+                push_html_escaped(&mut out, &raw_code[plain_start..i]);
             }
             let start = i;
             while i < len && bytes[i] != b']' && bytes[i] != b'\n' {
@@ -837,7 +869,7 @@ fn highlight_code_spec(raw_code: &str, spec: &LangSpec) -> String {
             };
             if line_start_ok {
                 if i > plain_start {
-                    out.push_str(&html_escape(&raw_code[plain_start..i]));
+                    push_html_escaped(&mut out, &raw_code[plain_start..i]);
                 }
                 let start = i;
                 i += 1;
@@ -860,7 +892,7 @@ fn highlight_code_spec(raw_code: &str, spec: &LangSpec) -> String {
             && (bytes[i + 1].is_ascii_alphabetic() || bytes[i + 1] == b'_')
         {
             if i > plain_start {
-                out.push_str(&html_escape(&raw_code[plain_start..i]));
+                push_html_escaped(&mut out, &raw_code[plain_start..i]);
             }
             let start = i;
             i += 1;
@@ -879,7 +911,7 @@ fn highlight_code_spec(raw_code: &str, spec: &LangSpec) -> String {
             let next = bytes[i + 1];
             if next == b'{' {
                 if i > plain_start {
-                    out.push_str(&html_escape(&raw_code[plain_start..i]));
+                    push_html_escaped(&mut out, &raw_code[plain_start..i]);
                 }
                 let start = i;
                 i += 2;
@@ -894,7 +926,7 @@ fn highlight_code_spec(raw_code: &str, spec: &LangSpec) -> String {
                 continue;
             } else if next.is_ascii_alphanumeric() || next == b'_' {
                 if i > plain_start {
-                    out.push_str(&html_escape(&raw_code[plain_start..i]));
+                    push_html_escaped(&mut out, &raw_code[plain_start..i]);
                 }
                 let start = i;
                 i += 1;
@@ -910,7 +942,7 @@ fn highlight_code_spec(raw_code: &str, spec: &LangSpec) -> String {
         // Numbers
         if bytes[i].is_ascii_digit() {
             if i > plain_start {
-                out.push_str(&html_escape(&raw_code[plain_start..i]));
+                push_html_escaped(&mut out, &raw_code[plain_start..i]);
             }
             let end = scan_number_end(bytes, i);
             push_hl_span(&mut out, "hl-num", &raw_code[i..end]);
@@ -938,7 +970,7 @@ fn highlight_code_spec(raw_code: &str, spec: &LangSpec) -> String {
             };
             if let Some(cls) = cls_opt {
                 if start > plain_start {
-                    out.push_str(&html_escape(&raw_code[plain_start..start]));
+                    push_html_escaped(&mut out, &raw_code[plain_start..start]);
                 }
                 push_hl_span(&mut out, cls, ident);
                 plain_start = i;
@@ -950,7 +982,7 @@ fn highlight_code_spec(raw_code: &str, spec: &LangSpec) -> String {
     }
 
     if plain_start < len {
-        out.push_str(&html_escape(&raw_code[plain_start..]));
+        push_html_escaped(&mut out, &raw_code[plain_start..]);
     }
     out
 }
@@ -973,7 +1005,7 @@ fn highlight_json(raw_code: &str) -> String {
 
         if bytes[i] == b'"' {
             if i > plain_start {
-                out.push_str(&html_escape(&raw_code[plain_start..i]));
+                push_html_escaped(&mut out, &raw_code[plain_start..i]);
             }
             let end = scan_quoted_string(bytes, i, b'"', false, false);
             // Bounded lookahead (max 64 bytes) for ':' so adversarial whitespace stays O(N)
@@ -997,7 +1029,7 @@ fn highlight_json(raw_code: &str) -> String {
             || (bytes[i] == b'-' && i + 1 < len && bytes[i + 1].is_ascii_digit())
         {
             if i > plain_start {
-                out.push_str(&html_escape(&raw_code[plain_start..i]));
+                push_html_escaped(&mut out, &raw_code[plain_start..i]);
             }
             let start = i;
             if bytes[i] == b'-' {
@@ -1019,7 +1051,7 @@ fn highlight_json(raw_code: &str) -> String {
             let word = &raw_code[start..i];
             if matches!(word, "true" | "false" | "null") {
                 if start > plain_start {
-                    out.push_str(&html_escape(&raw_code[plain_start..start]));
+                    push_html_escaped(&mut out, &raw_code[plain_start..start]);
                 }
                 push_hl_span(&mut out, "hl-kw", word);
                 plain_start = i;
@@ -1031,7 +1063,7 @@ fn highlight_json(raw_code: &str) -> String {
     }
 
     if plain_start < len {
-        out.push_str(&html_escape(&raw_code[plain_start..]));
+        push_html_escaped(&mut out, &raw_code[plain_start..]);
     }
     out
 }
@@ -1054,7 +1086,7 @@ fn highlight_html_xml(raw_code: &str) -> String {
 
         if bytes[i..].starts_with(b"<!--") {
             if i > plain_start {
-                out.push_str(&html_escape(&raw_code[plain_start..i]));
+                push_html_escaped(&mut out, &raw_code[plain_start..i]);
             }
             let start = i;
             i += 4;
@@ -1072,14 +1104,14 @@ fn highlight_html_xml(raw_code: &str) -> String {
             && (bytes[i + 1].is_ascii_alphabetic() || matches!(bytes[i + 1], b'/' | b'!' | b'?'))
         {
             if i > plain_start {
-                out.push_str(&html_escape(&raw_code[plain_start..i]));
+                push_html_escaped(&mut out, &raw_code[plain_start..i]);
             }
             let prefix_end = if matches!(bytes[i + 1], b'/' | b'!' | b'?') {
                 i + 2
             } else {
                 i + 1
             };
-            out.push_str(&html_escape(&raw_code[i..prefix_end]));
+            push_html_escaped(&mut out, &raw_code[i..prefix_end]);
             i = prefix_end;
 
             // Tag name
@@ -1106,14 +1138,14 @@ fn highlight_html_xml(raw_code: &str) -> String {
                 if bytes[i] == b'>' {
                     i += 1;
                     if i > tag_plain {
-                        out.push_str(&html_escape(&raw_code[tag_plain..i]));
+                        push_html_escaped(&mut out, &raw_code[tag_plain..i]);
                     }
                     tag_plain = i;
                     break;
                 }
                 if bytes[i] == b'"' || bytes[i] == b'\'' {
                     if i > tag_plain {
-                        out.push_str(&html_escape(&raw_code[tag_plain..i]));
+                        push_html_escaped(&mut out, &raw_code[tag_plain..i]);
                     }
                     let end = scan_quoted_string(bytes, i, bytes[i], false, false);
                     push_hl_span(&mut out, "hl-str", &raw_code[i..end]);
@@ -1131,7 +1163,7 @@ fn highlight_html_xml(raw_code: &str) -> String {
                         i += 1;
                     }
                     if attr_start > tag_plain {
-                        out.push_str(&html_escape(&raw_code[tag_plain..attr_start]));
+                        push_html_escaped(&mut out, &raw_code[tag_plain..attr_start]);
                     }
                     push_hl_span(&mut out, "hl-attr", &raw_code[attr_start..i]);
                     tag_plain = i;
@@ -1140,7 +1172,7 @@ fn highlight_html_xml(raw_code: &str) -> String {
                 i += 1;
             }
             if i > tag_plain {
-                out.push_str(&html_escape(&raw_code[tag_plain..i]));
+                push_html_escaped(&mut out, &raw_code[tag_plain..i]);
             }
             plain_start = i;
             continue;
@@ -1150,7 +1182,7 @@ fn highlight_html_xml(raw_code: &str) -> String {
     }
 
     if plain_start < len {
-        out.push_str(&html_escape(&raw_code[plain_start..]));
+        push_html_escaped(&mut out, &raw_code[plain_start..]);
     }
     out
 }
@@ -1174,7 +1206,7 @@ fn highlight_css(raw_code: &str) -> String {
 
         if bytes[i..].starts_with(b"/*") {
             if i > plain_start {
-                out.push_str(&html_escape(&raw_code[plain_start..i]));
+                push_html_escaped(&mut out, &raw_code[plain_start..i]);
             }
             let start = i;
             i += 2;
@@ -1189,7 +1221,7 @@ fn highlight_css(raw_code: &str) -> String {
 
         if bytes[i] == b'"' || bytes[i] == b'\'' {
             if i > plain_start {
-                out.push_str(&html_escape(&raw_code[plain_start..i]));
+                push_html_escaped(&mut out, &raw_code[plain_start..i]);
             }
             let end = scan_quoted_string(bytes, i, bytes[i], false, false);
             push_hl_span(&mut out, "hl-str", &raw_code[i..end]);
@@ -1215,7 +1247,7 @@ fn highlight_css(raw_code: &str) -> String {
             && (bytes[i + 1].is_ascii_alphabetic() || bytes[i + 1] == b'-')
         {
             if i > plain_start {
-                out.push_str(&html_escape(&raw_code[plain_start..i]));
+                push_html_escaped(&mut out, &raw_code[plain_start..i]);
             }
             let start = i;
             i += 1;
@@ -1230,7 +1262,7 @@ fn highlight_css(raw_code: &str) -> String {
         if brace_depth > 0 {
             if bytes[i] == b'#' && i + 1 < len && bytes[i + 1].is_ascii_hexdigit() {
                 if i > plain_start {
-                    out.push_str(&html_escape(&raw_code[plain_start..i]));
+                    push_html_escaped(&mut out, &raw_code[plain_start..i]);
                 }
                 let start = i;
                 i += 1;
@@ -1244,7 +1276,7 @@ fn highlight_css(raw_code: &str) -> String {
 
             if bytes[i].is_ascii_digit() {
                 if i > plain_start {
-                    out.push_str(&html_escape(&raw_code[plain_start..i]));
+                    push_html_escaped(&mut out, &raw_code[plain_start..i]);
                 }
                 let start = i;
                 while i < len && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
@@ -1274,7 +1306,7 @@ fn highlight_css(raw_code: &str) -> String {
                 }
                 if look < len && bytes[look] == b':' {
                     if start > plain_start {
-                        out.push_str(&html_escape(&raw_code[plain_start..start]));
+                        push_html_escaped(&mut out, &raw_code[plain_start..start]);
                     }
                     push_hl_span(&mut out, "hl-attr", &raw_code[start..i]);
                     plain_start = i;
@@ -1287,7 +1319,7 @@ fn highlight_css(raw_code: &str) -> String {
     }
 
     if plain_start < len {
-        out.push_str(&html_escape(&raw_code[plain_start..]));
+        push_html_escaped(&mut out, &raw_code[plain_start..]);
     }
     out
 }
@@ -1340,11 +1372,16 @@ pub fn format_text(raw: &str, ctx: &FormatContext) -> String {
     }
 
     // Strip internal sentinel delimiters \x01 and \x02 to prevent any placeholder injection
-    let sanitized_raw: String = raw
-        .chars()
-        .filter(|&c| c != '\x01' && c != '\x02')
-        .collect();
-    let raw = &sanitized_raw;
+    let sanitized_raw: Cow<'_, str> = if raw.contains(['\x01', '\x02']) {
+        Cow::Owned(
+            raw.chars()
+                .filter(|&c| c != '\x01' && c != '\x02')
+                .collect(),
+        )
+    } else {
+        Cow::Borrowed(raw)
+    };
+    let raw = sanitized_raw.as_ref();
 
     if raw.trim().is_empty() {
         return String::new();
@@ -1699,148 +1736,162 @@ fn parse_ol_item(line: &str) -> Option<(u64, String)> {
 /// mentions, bold, italic, and strikethrough.
 fn format_inline(raw_line: &str, ctx: &FormatContext, placeholders: &mut Vec<String>) -> String {
     // Step 1: Protect inline code `...`
-    let mut protected_line = String::with_capacity(raw_line.len());
-    let chars: Vec<char> = raw_line.chars().collect();
-    let len = chars.len();
-    let mut i = 0;
+    let protected_line: Cow<'_, str> = if !raw_line.contains('`') {
+        Cow::Borrowed(raw_line)
+    } else {
+        let mut protected_line = String::with_capacity(raw_line.len());
+        let chars: Vec<char> = raw_line.chars().collect();
+        let len = chars.len();
+        let mut i = 0;
 
-    while i < len {
-        if chars[i] == '`' {
-            // Find closing backtick
-            let start = i + 1;
-            let mut close = start;
-            while close < len && chars[close] != '`' {
-                close += 1;
+        while i < len {
+            if chars[i] == '`' {
+                // Find closing backtick
+                let start = i + 1;
+                let mut close = start;
+                while close < len && chars[close] != '`' {
+                    close += 1;
+                }
+                if close < len {
+                    let code_content: String = chars[start..close].iter().collect();
+                    let html = format!(
+                        r#"<code class="inline-code">{}</code>"#,
+                        html_escape(&code_content)
+                    );
+                    let idx = placeholders.len();
+                    placeholders.push(html);
+                    protected_line.push_str(&format!("\x01P{}X\x02", idx));
+                    i = close + 1;
+                    continue;
+                }
             }
-            if close < len {
-                let code_content: String = chars[start..close].iter().collect();
-                let html = format!(
-                    r#"<code class="inline-code">{}</code>"#,
-                    html_escape(&code_content)
-                );
-                let idx = placeholders.len();
-                placeholders.push(html);
-                protected_line.push_str(&format!("\x01P{}X\x02", idx));
-                i = close + 1;
-                continue;
-            }
+            protected_line.push(chars[i]);
+            i += 1;
         }
-        protected_line.push(chars[i]);
-        i += 1;
-    }
+        Cow::Owned(protected_line)
+    };
 
     // Step 2: HTML-escape the line so raw user HTML (<script>, <img>, etc.) can never execute
-    let escaped_line = html_escape(&protected_line);
+    let mut escaped_line = String::with_capacity(protected_line.len());
+    push_html_escaped(&mut escaped_line, &protected_line);
 
     // Step 3: Markdown links [label](http...) - strictly only http:// and https://
-    let mut with_md_links = String::with_capacity(escaped_line.len());
-    let mut cursor = 0;
-    let mut last = 0;
-    let b = escaped_line.as_bytes();
-    let blen = b.len();
+    let with_md_links: Cow<'_, str> = if !escaped_line.contains("](") || !escaped_line.contains(')')
+    {
+        Cow::Borrowed(escaped_line.as_str())
+    } else {
+        let mut with_md_links = String::with_capacity(escaped_line.len());
+        let mut cursor = 0;
+        let mut last = 0;
+        let b = escaped_line.as_bytes();
+        let blen = b.len();
 
-    // Pre-index all `](` and `)` locations in a single O(N) pass to guarantee strictly linear O(N) scanning
-    let mid_indices: Vec<usize> = escaped_line
-        .match_indices("](")
-        .map(|(idx, _)| idx)
-        .collect();
-    let mut mid_ptr = 0;
+        // Pre-index all `](` and `)` locations in a single O(N) pass to guarantee strictly linear O(N) scanning
+        let mid_indices: Vec<usize> = escaped_line
+            .match_indices("](")
+            .map(|(idx, _)| idx)
+            .collect();
+        let mut mid_ptr = 0;
 
-    let close_paren_indices: Vec<usize> = escaped_line
-        .match_indices(')')
-        .map(|(idx, _)| idx)
-        .collect();
-    let mut paren_ptr = 0;
+        let close_paren_indices: Vec<usize> = escaped_line
+            .match_indices(')')
+            .map(|(idx, _)| idx)
+            .collect();
+        let mut paren_ptr = 0;
 
-    while cursor < blen {
-        if b[cursor] == b'[' {
-            // Advance pointer to the next `](` that appears strictly after cursor
-            while mid_ptr < mid_indices.len() && mid_indices[mid_ptr] <= cursor {
-                mid_ptr += 1;
-            }
-
-            // If a `](` exists within 1024 bytes of `[`, inspect it
-            if mid_ptr < mid_indices.len() && mid_indices[mid_ptr] - cursor <= 1024 {
-                let close_bracket = mid_indices[mid_ptr];
-                let url_start = close_bracket + 2;
-
-                // Fast-reject non-http(s) targets before scanning parens to preserve O(N) time
-                let mut scheme_start = url_start;
-                let ws_limit = (url_start + 16).min(blen);
-                while scheme_start < ws_limit && b[scheme_start].is_ascii_whitespace() {
-                    scheme_start += 1;
+        while cursor < blen {
+            if b[cursor] == b'[' {
+                // Advance pointer to the next `](` that appears strictly after cursor
+                while mid_ptr < mid_indices.len() && mid_indices[mid_ptr] <= cursor {
+                    mid_ptr += 1;
                 }
-                let maybe_scheme = escaped_line.get(scheme_start..);
-                let starts_http = maybe_scheme.is_some_and(|s| {
-                    s.get(..7)
-                        .is_some_and(|p| p.eq_ignore_ascii_case("http://"))
-                        || s.get(..8)
-                            .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
-                });
 
-                if starts_http {
-                    while paren_ptr < close_paren_indices.len()
-                        && close_paren_indices[paren_ptr] < scheme_start
-                    {
-                        paren_ptr += 1;
+                // If a `](` exists within 1024 bytes of `[`, inspect it
+                if mid_ptr < mid_indices.len() && mid_indices[mid_ptr] - cursor <= 1024 {
+                    let close_bracket = mid_indices[mid_ptr];
+                    let url_start = close_bracket + 2;
+
+                    // Fast-reject non-http(s) targets before scanning parens to preserve O(N) time
+                    let mut scheme_start = url_start;
+                    let ws_limit = (url_start + 16).min(blen);
+                    while scheme_start < ws_limit && b[scheme_start].is_ascii_whitespace() {
+                        scheme_start += 1;
                     }
-                    let scan_limit = (url_start + 2048).min(blen);
-                    if paren_ptr < close_paren_indices.len()
-                        && close_paren_indices[paren_ptr] < scan_limit
-                    {
-                        // Track balanced parentheses inside the URL, stopping early on whitespace/sentinels
-                        let mut depth = 1usize;
-                        let mut p = scheme_start;
-                        let mut close_paren_opt = None;
-                        while p < scan_limit {
-                            if b[p].is_ascii_whitespace() || b[p] == b'\x01' || b[p] == b'\x02' {
-                                break;
-                            }
-                            if b[p] == b'(' {
-                                depth += 1;
-                            } else if b[p] == b')' {
-                                depth -= 1;
-                                if depth == 0 {
-                                    close_paren_opt = Some(p);
+                    let maybe_scheme = escaped_line.get(scheme_start..);
+                    let starts_http = maybe_scheme.is_some_and(|s| {
+                        s.get(..7)
+                            .is_some_and(|p| p.eq_ignore_ascii_case("http://"))
+                            || s.get(..8)
+                                .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+                    });
+
+                    if starts_http {
+                        while paren_ptr < close_paren_indices.len()
+                            && close_paren_indices[paren_ptr] < scheme_start
+                        {
+                            paren_ptr += 1;
+                        }
+                        let scan_limit = (url_start + 2048).min(blen);
+                        if paren_ptr < close_paren_indices.len()
+                            && close_paren_indices[paren_ptr] < scan_limit
+                        {
+                            // Track balanced parentheses inside the URL, stopping early on whitespace/sentinels
+                            let mut depth = 1usize;
+                            let mut p = scheme_start;
+                            let mut close_paren_opt = None;
+                            while p < scan_limit {
+                                if b[p].is_ascii_whitespace() || b[p] == b'\x01' || b[p] == b'\x02'
+                                {
                                     break;
                                 }
+                                if b[p] == b'(' {
+                                    depth += 1;
+                                } else if b[p] == b')' {
+                                    depth -= 1;
+                                    if depth == 0 {
+                                        close_paren_opt = Some(p);
+                                        break;
+                                    }
+                                }
+                                p += 1;
                             }
-                            p += 1;
-                        }
 
-                        if let Some(close_paren) = close_paren_opt {
-                            let label = &escaped_line[cursor + 1..close_bracket];
-                            let url = escaped_line[url_start..close_paren].trim();
+                            if let Some(close_paren) = close_paren_opt {
+                                let label = &escaped_line[cursor + 1..close_bracket];
+                                let url = escaped_line[url_start..close_paren].trim();
 
-                            if !url.contains(char::is_whitespace)
-                                && !url.contains('\x01')
-                                && !url.contains('\x02')
-                            {
-                                // Expand any inline code placeholders inside the link label immediately
-                                let expanded_label = expand_placeholders(label, placeholders);
-                                let safe_url = url.replace('"', "&quot;").replace('\'', "&#x27;");
-                                let link_html = format!(
-                                    r#"<a href="{}" target="_blank" rel="noopener noreferrer nofollow">{}</a>"#,
-                                    safe_url, expanded_label
-                                );
-                                let idx = placeholders.len();
-                                placeholders.push(link_html);
-                                with_md_links.push_str(&escaped_line[last..cursor]);
-                                with_md_links.push_str(&format!("\x01P{}X\x02", idx));
-                                cursor = close_paren + 1;
-                                last = cursor;
-                                continue;
+                                if !url.contains(char::is_whitespace)
+                                    && !url.contains('\x01')
+                                    && !url.contains('\x02')
+                                {
+                                    // Expand any inline code placeholders inside the link label immediately
+                                    let expanded_label = expand_placeholders(label, placeholders);
+                                    let safe_url =
+                                        url.replace('"', "&quot;").replace('\'', "&#x27;");
+                                    let link_html = format!(
+                                        r#"<a href="{}" target="_blank" rel="noopener noreferrer nofollow">{}</a>"#,
+                                        safe_url, expanded_label
+                                    );
+                                    let idx = placeholders.len();
+                                    placeholders.push(link_html);
+                                    with_md_links.push_str(&escaped_line[last..cursor]);
+                                    with_md_links.push_str(&format!("\x01P{}X\x02", idx));
+                                    cursor = close_paren + 1;
+                                    last = cursor;
+                                    continue;
+                                }
                             }
                         }
                     }
+                    // Target for this `](` is invalid or unclosed; advance `mid_ptr` so preceding `[` do not re-inspect it
+                    mid_ptr += 1;
                 }
-                // Target for this `](` is invalid or unclosed; advance `mid_ptr` so preceding `[` do not re-inspect it
-                mid_ptr += 1;
             }
+            cursor += 1;
         }
-        cursor += 1;
-    }
-    with_md_links.push_str(&escaped_line[last..]);
+        with_md_links.push_str(&escaped_line[last..]);
+        Cow::Owned(with_md_links)
+    };
 
     // Step 4: Auto-link bare URLs (http:// and https://)
     let with_bare_urls = autolink_bare_urls(&with_md_links, placeholders);
@@ -1858,7 +1909,11 @@ fn format_inline(raw_line: &str, ctx: &FormatContext, placeholders: &mut Vec<Str
     format_text_decorations(&with_mentions)
 }
 
-fn autolink_bare_urls(text: &str, placeholders: &mut Vec<String>) -> String {
+fn autolink_bare_urls<'a>(text: &'a str, placeholders: &mut Vec<String>) -> Cow<'a, str> {
+    if !text.contains("://") {
+        return Cow::Borrowed(text);
+    }
+
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     let chars: Vec<char> = text.chars().collect();
@@ -1874,16 +1929,16 @@ fn autolink_bare_urls(text: &str, placeholders: &mut Vec<String>) -> String {
             if i < len {
                 i += 1;
             }
-            let ph: String = chars[start..i].iter().collect();
-            out.push_str(&ph);
+            out.extend(&chars[start..i]);
             continue;
         }
 
-        // Check if starts with http:// or https://
-        let rem: String = chars[i..chars.len().min(i + 8)].iter().collect();
-        let rem_lower = rem.to_lowercase();
-        let is_http = rem_lower.starts_with("http://");
-        let is_https = rem_lower.starts_with("https://");
+        // Check if starts with http:// or https:// (zero-allocation)
+        let is_http =
+            matches!(chars[i], 'h' | 'H') && starts_with_ascii_ci(&chars[i..], b"http://");
+        let is_https = !is_http
+            && matches!(chars[i], 'h' | 'H')
+            && starts_with_ascii_ci(&chars[i..], b"https://");
 
         if is_http || is_https {
             // Preceding character must not be alphanumeric or @
@@ -1927,13 +1982,15 @@ fn autolink_bare_urls(text: &str, placeholders: &mut Vec<String>) -> String {
                         break;
                     }
                     // Stop before escaped HTML entity delimiters: &quot;, &gt;, &lt;, &#x27;
-                    let remaining_chars = &chars[url_end..];
-                    if remaining_chars.starts_with(&['&', 'q', 'u', 'o', 't', ';'])
-                        || remaining_chars.starts_with(&['&', 'g', 't', ';'])
-                        || remaining_chars.starts_with(&['&', 'l', 't', ';'])
-                        || remaining_chars.starts_with(&['&', '#', 'x', '2', '7', ';'])
-                    {
-                        break;
+                    if c == '&' {
+                        let remaining_chars = &chars[url_end..];
+                        if remaining_chars.starts_with(&['&', 'q', 'u', 'o', 't', ';'])
+                            || remaining_chars.starts_with(&['&', 'g', 't', ';'])
+                            || remaining_chars.starts_with(&['&', 'l', 't', ';'])
+                            || remaining_chars.starts_with(&['&', '#', 'x', '2', '7', ';'])
+                        {
+                            break;
+                        }
                     }
                     url_end += 1;
                 }
@@ -1944,13 +2001,18 @@ fn autolink_bare_urls(text: &str, placeholders: &mut Vec<String>) -> String {
                 let mut close_p = candidate_url.chars().filter(|&c| c == ')').count();
 
                 let mut cut = candidate_url.len();
-                loop {
-                    let s = &candidate_url[..cut];
-                    if s.ends_with(|c| ".,!?:;]*~".contains(c)) && !s.ends_with("&amp;") {
+                let url_bytes = candidate_url.as_bytes();
+                while cut > 0 {
+                    let last_b = url_bytes[cut - 1];
+                    if matches!(
+                        last_b,
+                        b'.' | b',' | b'!' | b'?' | b':' | b';' | b']' | b'*' | b'~'
+                    ) && !url_bytes[..cut].ends_with(b"&amp;")
+                    {
                         cut -= 1;
                         continue;
                     }
-                    if s.ends_with(')') && close_p > open_p {
+                    if last_b == b')' && close_p > open_p {
                         cut -= 1;
                         close_p -= 1;
                         continue;
@@ -1979,10 +2041,18 @@ fn autolink_bare_urls(text: &str, placeholders: &mut Vec<String>) -> String {
         i += 1;
     }
 
-    out
+    Cow::Owned(out)
 }
 
-fn link_issue_refs(text: &str, ctx: &FormatContext, placeholders: &mut Vec<String>) -> String {
+fn link_issue_refs<'a>(
+    text: &'a str,
+    ctx: &FormatContext,
+    placeholders: &mut Vec<String>,
+) -> Cow<'a, str> {
+    if ctx.issue_refs.is_empty() || !text.contains('#') {
+        return Cow::Borrowed(text);
+    }
+
     let mut out = String::with_capacity(text.len());
     let chars: Vec<char> = text.chars().collect();
     let len = chars.len();
@@ -1997,8 +2067,7 @@ fn link_issue_refs(text: &str, ctx: &FormatContext, placeholders: &mut Vec<Strin
             if i < len {
                 i += 1;
             }
-            let ph: String = chars[start..i].iter().collect();
-            out.push_str(&ph);
+            out.extend(&chars[start..i]);
             continue;
         }
 
@@ -2065,10 +2134,18 @@ fn link_issue_refs(text: &str, ctx: &FormatContext, placeholders: &mut Vec<Strin
         i += 1;
     }
 
-    out
+    Cow::Owned(out)
 }
 
-fn link_note_refs(text: &str, ctx: &FormatContext, placeholders: &mut Vec<String>) -> String {
+fn link_note_refs<'a>(
+    text: &'a str,
+    ctx: &FormatContext,
+    placeholders: &mut Vec<String>,
+) -> Cow<'a, str> {
+    if ctx.note_refs.is_empty() || !text.contains('~') {
+        return Cow::Borrowed(text);
+    }
+
     let mut out = String::with_capacity(text.len());
     let chars: Vec<char> = text.chars().collect();
     let len = chars.len();
@@ -2083,8 +2160,7 @@ fn link_note_refs(text: &str, ctx: &FormatContext, placeholders: &mut Vec<String
             if i < len {
                 i += 1;
             }
-            let ph: String = chars[start..i].iter().collect();
-            out.push_str(&ph);
+            out.extend(&chars[start..i]);
             continue;
         }
 
@@ -2133,10 +2209,18 @@ fn link_note_refs(text: &str, ctx: &FormatContext, placeholders: &mut Vec<String
         i += 1;
     }
 
-    out
+    Cow::Owned(out)
 }
 
-fn highlight_mentions(text: &str, ctx: &FormatContext, placeholders: &mut Vec<String>) -> String {
+fn highlight_mentions<'a>(
+    text: &'a str,
+    ctx: &FormatContext,
+    placeholders: &mut Vec<String>,
+) -> Cow<'a, str> {
+    if ctx.valid_usernames.is_empty() || !text.contains('@') {
+        return Cow::Borrowed(text);
+    }
+
     let mut out = String::with_capacity(text.len());
     let chars: Vec<char> = text.chars().collect();
     let len = chars.len();
@@ -2151,8 +2235,7 @@ fn highlight_mentions(text: &str, ctx: &FormatContext, placeholders: &mut Vec<St
             if i < len {
                 i += 1;
             }
-            let ph: String = chars[start..i].iter().collect();
-            out.push_str(&ph);
+            out.extend(&chars[start..i]);
             continue;
         }
 
@@ -2173,7 +2256,7 @@ fn highlight_mentions(text: &str, ctx: &FormatContext, placeholders: &mut Vec<St
         i += 1;
     }
 
-    out
+    Cow::Owned(out)
 }
 
 fn format_text_decorations(text: &str) -> String {
@@ -2184,10 +2267,19 @@ fn format_text_decorations(text: &str) -> String {
     // 3. ~~strikethrough~~
     let s = replace_delimiter_pair(&s, "~~", "<del>", "</del>");
     // 4. *italic*
-    replace_delimiter_pair(&s, "*", "<em>", "</em>")
+    replace_delimiter_pair(&s, "*", "<em>", "</em>").into_owned()
 }
 
-fn replace_delimiter_pair(text: &str, delim: &str, open_tag: &str, close_tag: &str) -> String {
+fn replace_delimiter_pair<'a>(
+    text: &'a str,
+    delim: &str,
+    open_tag: &str,
+    close_tag: &str,
+) -> Cow<'a, str> {
+    if !text.contains(delim) {
+        return Cow::Borrowed(text);
+    }
+
     let mut out = String::with_capacity(text.len());
     let mut remaining = text;
 
@@ -2226,42 +2318,41 @@ fn replace_delimiter_pair(text: &str, delim: &str, open_tag: &str, close_tag: &s
     }
 
     out.push_str(remaining);
-    out
+    Cow::Owned(out)
 }
 
 fn expand_placeholders(text: &str, placeholders: &[String]) -> String {
-    let mut out = String::with_capacity(text.len());
-    let chars: Vec<char> = text.chars().collect();
-    let len = chars.len();
-    let mut i = 0;
-
-    while i < len {
-        if chars[i] == '\x01' {
-            let start = i;
-            while i < len && chars[i] != '\x02' {
-                i += 1;
-            }
-            if i < len {
-                i += 1;
-            }
-            let ph: String = chars[start..i].iter().collect();
-            // Placeholder format is `\x01P{idx}X\x02`
-            if ph.starts_with("\x01P") && ph.ends_with("X\x02") {
-                let num_str = &ph[2..ph.len() - 2];
-                if let Ok(idx) = num_str.parse::<usize>() {
-                    if idx < placeholders.len() {
-                        out.push_str(&placeholders[idx]);
-                        continue;
-                    }
-                }
-            }
-            out.push_str(&ph);
-            continue;
-        }
-        out.push(chars[i]);
-        i += 1;
+    if placeholders.is_empty() || !text.contains('\x01') {
+        return text.to_string();
     }
 
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+
+    while let Some(start) = rest.find('\x01') {
+        out.push_str(&rest[..start]);
+        let after_start = &rest[start..];
+        let ph_len = match after_start.find('\x02') {
+            Some(end) => end + 1,
+            None => after_start.len(),
+        };
+        let ph = &after_start[..ph_len];
+        rest = &after_start[ph_len..];
+
+        // Placeholder format is `\x01P{idx}X\x02`
+        if ph.starts_with("\x01P") && ph.ends_with("X\x02") {
+            let num_str = &ph[2..ph.len() - 2];
+            if let Ok(idx) = num_str.parse::<usize>() {
+                if idx < placeholders.len() {
+                    out.push_str(&placeholders[idx]);
+                    continue;
+                }
+            }
+        }
+        out.push_str(ph);
+    }
+
+    out.push_str(rest);
     out
 }
 

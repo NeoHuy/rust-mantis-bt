@@ -25,6 +25,7 @@ from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 AGENTS_DIR = SCRIPT_DIR.parent
+REPO_ROOT = AGENTS_DIR.parent
 DEFAULT_CONFIG_PATH = AGENTS_DIR / "ai-review-config.json"
 STATE_DIR = Path(tempfile.gettempdir()) / f"agy-ai-review-{os.getuid()}"
 
@@ -76,6 +77,7 @@ APPLY_PATCH_FILE_RE = re.compile(
     r"^\*\*\*\s+(?:Add File|Update File|Delete File|Move to):\s*(.+?)\s*$",
     re.MULTILINE,
 )
+_FULL_SHA_RE = re.compile(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}")
 
 
 def _truthy_env(name: str) -> bool:
@@ -279,6 +281,8 @@ def default_state() -> dict[str, Any]:
         "last_verdict": "",
         "last_reason": "",
         "last_model_tag": "",
+        "last_user_input_hash": "",
+        "last_block_reason_hash": "",
         "turn_rounds": 0,
         "edited_files": [],
     }
@@ -325,12 +329,25 @@ def save_state(conversation_id: str | None, state: dict[str, Any]) -> None:
 
 
 def resolve_cwd(payload: dict[str, Any]) -> Path:
-    """Determine workspace working directory from hook payload."""
+    """Determine workspace working directory, preferring the active Git repository."""
+    cached_roots: dict[Path, Path | None] = {}
+
+    def _cached_git_root(path: Path) -> Path | None:
+        if path not in cached_roots:
+            cached_roots[path] = get_git_root(path)
+        return cached_roots[path]
+
+    explicit_cwd: Path | None = None
     cwd_str = payload.get("cwd")
     if isinstance(cwd_str, str) and cwd_str.strip():
         p = Path(cwd_str).expanduser()
         if p.exists():
-            return p.resolve()
+            explicit_cwd = p.resolve()
+
+    if explicit_cwd and _cached_git_root(explicit_cwd) is not None:
+        return explicit_cwd
+
+    ws_candidates: list[Path] = []
     for list_key in ("workspacePaths", "workspace_roots"):
         ws_paths = payload.get(list_key)
         if isinstance(ws_paths, list):
@@ -338,12 +355,34 @@ def resolve_cwd(payload: dict[str, Any]) -> Path:
                 if isinstance(item, str) and item.strip():
                     p = Path(item).expanduser()
                     if p.exists():
-                        return p.resolve()
+                        ws_candidates.append(p.resolve())
+
+    if ws_candidates:
+        # Assumes `.agents/` lives inside the target repository when matching REPO_ROOT.
+        repo_git_root = _cached_git_root(REPO_ROOT)
+        if repo_git_root is not None:
+            for p in ws_candidates:
+                if _cached_git_root(p) == repo_git_root:
+                    return p
+        for p in ws_candidates:
+            if _cached_git_root(p) is not None:
+                return p
+
+    proj_path: Path | None = None
     proj_dir = os.environ.get("CLAUDE_PROJECT_DIR", "").strip()
     if proj_dir:
         p = Path(proj_dir).expanduser()
         if p.exists():
-            return p.resolve()
+            proj_path = p.resolve()
+            if _cached_git_root(proj_path) is not None:
+                return proj_path
+
+    if explicit_cwd:
+        return explicit_cwd
+    if ws_candidates:
+        return ws_candidates[0]
+    if proj_path:
+        return proj_path
     return Path.cwd().resolve()
 
 
@@ -396,11 +435,52 @@ def get_git_root(cwd: Path) -> Path | None:
     return None
 
 
-def get_git_head(git_root: Path) -> str:
-    res = run_git(git_root, ["rev-parse", "--verify", "HEAD"])
+def is_git_ancestor(git_root: Path, ancestor: str) -> bool | None:
+    """Return True if ancestor is an ancestor of HEAD, False if not, None if unknown.
+
+    Malformed (non-40/64-hex) SHAs and non-commit objects are treated as False so
+    callers can heal stale state.
+    """
+    if not _FULL_SHA_RE.fullmatch(ancestor):
+        return False
+    res = run_git(git_root, ["merge-base", "--is-ancestor", ancestor, "HEAD"])
+    if res is None:
+        return None
+    if res.returncode == 0:
+        return True
+    if res.returncode == 1:
+        return False
+    if res.returncode == 128:
+        type_res = run_git(git_root, ["cat-file", "-t", ancestor])
+        if type_res is not None and type_res.returncode == 0:
+            return None if type_res.stdout.strip() == "commit" else False
+        cat_res = run_git(git_root, ["cat-file", "-e", ancestor])
+        if cat_res is not None and cat_res.returncode == 1:
+            return False
+        return None
+    return None
+
+
+def get_git_merge_base(git_root: Path, rev_a: str) -> str:
+    """Return merge-base SHA between `rev_a` and HEAD, or empty string if none."""
+    if not _FULL_SHA_RE.fullmatch(rev_a):
+        return ""
+    res = run_git(git_root, ["merge-base", rev_a, "HEAD"])
     if res and res.returncode == 0:
         return res.stdout.strip()
     return ""
+
+
+def _rev_parse(git_root: Path, rev: str) -> str:
+    """Resolve a git revision/object to its SHA, or empty string on failure."""
+    res = run_git(git_root, ["rev-parse", "--verify", rev])
+    if res and res.returncode == 0:
+        return res.stdout.strip()
+    return ""
+
+
+def get_git_head(git_root: Path) -> str:
+    return _rev_parse(git_root, "HEAD")
 
 
 def _parse_porcelain_z(porcelain_out: str) -> tuple[list[str], list[str]]:
@@ -903,9 +983,44 @@ def _extract_candidate_paths(payload: dict[str, Any]) -> list[str]:
     return candidates
 
 
-def _is_continuation_active(payload: dict[str, Any], runtime: str) -> bool:
+def _is_continuation_active(
+    payload: dict[str, Any],
+    runtime: str,
+    state: dict[str, Any] | None = None,
+    user_input_hash: str = "",
+) -> bool:
+    """Return True if this Stop hook is continuing an already-blocked turn.
+
+    Antigravity fallback (when proto3 omits `continuationActive`): requires
+    `last_verdict == "NEEDS_FIX"` and checks:
+    - When `lastUserInput` is present: its hash must match one of the stored
+      hashes (`last_user_input_hash` or `last_block_reason_hash`), and
+      `executionNum` must be either absent or `> 0`.
+    - When `lastUserInput` is absent: `last_block_reason_hash` must be non-empty
+      and `executionNum` must be `> 0`.
+    """
     if runtime == "antigravity":
-        return bool(payload.get("continuationActive", False))
+        if "continuationActive" in payload:
+            return bool(payload.get("continuationActive", False))
+        st = state or {}
+        if st.get("last_verdict") != "NEEDS_FIX":
+            return False
+        if user_input_hash:
+            valid_hashes = {
+                h
+                for h in (st.get("last_user_input_hash"), st.get("last_block_reason_hash"))
+                if h
+            }
+            if user_input_hash not in valid_hashes:
+                return False
+            return (
+                "executionNum" not in payload
+                or _safe_int(payload.get("executionNum"), 0, 0) > 0
+            )
+        return (
+            bool(st.get("last_block_reason_hash"))
+            and _safe_int(payload.get("executionNum"), 0, 0) > 0
+        )
     if runtime == "cursor":
         try:
             return int(payload.get("loop_count", 0)) > 0
@@ -955,6 +1070,141 @@ def handle_session_start(
     return {}
 
 
+def _all_commits_exclusive_to_current_branch(git_root: Path, base: str) -> bool:
+    """Return True if all commits in `base..HEAD` belong only to the current branch."""
+    ref_res = run_git(git_root, ["symbolic-ref", "-q", "HEAD"])
+    if ref_res is None or ref_res.returncode != 0 or not ref_res.stdout.strip():
+        return False
+    cur_ref = ref_res.stdout.strip()
+    total_res = run_git(git_root, ["rev-list", "--count", f"{base}..HEAD"])
+    excl_args = [
+        "rev-list",
+        "--count",
+        f"{base}..HEAD",
+        "--not",
+        f"--exclude={cur_ref}",
+        "--glob=refs/heads/*",
+    ]
+    push_res = run_git(git_root, ["rev-parse", "--symbolic-full-name", "@{push}"])
+    if push_res is not None and push_res.returncode == 0 and push_res.stdout.strip():
+        excl_args.append(f"--exclude={push_res.stdout.strip()}")
+    excl_args.append("--glob=refs/remotes/*")
+    excl_res = run_git(git_root, excl_args)
+    if (
+        total_res is None
+        or total_res.returncode != 0
+        or excl_res is None
+        or excl_res.returncode != 0
+    ):
+        return False
+    try:
+        total = int(total_res.stdout.strip())
+        excl = int(excl_res.stdout.strip())
+    except ValueError:
+        return False
+    return total > 0 and excl == total
+
+
+def _first_commit_matches_author(git_root: Path, base: str, old_commit: str) -> bool:
+    """Return True if the oldest commit in `base..HEAD` has the same author ident & date as `old_commit`."""
+    rev_res = run_git(git_root, ["rev-list", "--reverse", f"{base}..HEAD"])
+    if rev_res is None or rev_res.returncode != 0:
+        return False
+    first_line = next((line.strip() for line in rev_res.stdout.splitlines() if line.strip()), "")
+    if not first_line:
+        return False
+    fmt = "--format=%an%n%ae%n%aI"
+    old_res = run_git(git_root, ["log", "-1", fmt, old_commit])
+    new_res = run_git(git_root, ["log", "-1", fmt, first_line])
+    if (
+        old_res is None
+        or old_res.returncode != 0
+        or new_res is None
+        or new_res.returncode != 0
+    ):
+        return False
+    old_ident = old_res.stdout.strip()
+    new_ident = new_res.stdout.strip()
+    return bool(old_ident) and old_ident == new_ident
+
+
+def _heal_baseline_head(state: dict[str, Any], git_root: Path | None) -> bool:
+    """Initialize or heal baseline_head when safe (not NEEDS_FIX).
+
+    For an amend (`mb == old^ == HEAD^`), rewinds baseline_head to the merge-base
+    so the amended commit is re-reviewed, or advances it to HEAD when the tree is
+    unchanged (message-only amend). For amend-then-commit on the same branch
+    (`mb == old^`, all commits in `mb..HEAD` are exclusive to the current branch,
+    and the oldest commit in `mb..HEAD` matches `old`'s author and author date),
+    rewinds baseline_head to `mb` so both the amended and follow-up commits are
+    reviewed. For rebase/unrelated history with empty `edited_files`, resets to
+    `HEAD` (tradeoff: avoids pulling upstream commits, so any shell-only commits
+    earlier in the turn are skipped).
+    """
+    if not git_root:
+        return False
+    current_head = get_git_head(git_root)
+    if not current_head:
+        return False
+    if not state.get("baseline_head"):
+        state["baseline_head"] = current_head
+        return True
+    old = state["baseline_head"]
+    if (
+        state.get("last_verdict") != "NEEDS_FIX"
+        # Fast path: skip merge-base subprocess when HEAD has not moved.
+        and old != current_head
+        and is_git_ancestor(git_root, old) is False
+    ):
+        mb = get_git_merge_base(git_root, old)
+        old_parent = _rev_parse(git_root, f"{old}^") if mb else ""
+        if mb and mb == old_parent:
+            head_parent = _rev_parse(git_root, "HEAD^")
+            if head_parent == old_parent:
+                old_tree = _rev_parse(git_root, f"{old}^{{tree}}")
+                new_tree = _rev_parse(git_root, "HEAD^{tree}")
+                state["baseline_head"] = (
+                    current_head if (old_tree and old_tree == new_tree) else mb
+                )
+                return True
+            if _all_commits_exclusive_to_current_branch(
+                git_root, mb
+            ) and _first_commit_matches_author(git_root, mb, old):
+                state["baseline_head"] = mb
+                return True
+        if not state.get("edited_files"):
+            state["baseline_head"] = current_head
+            return True
+    return False
+
+
+def _finish_turn(
+    state: dict[str, Any], *, verdict: str | None = None, clear_edits: bool = True
+) -> None:
+    """Clear per-turn continuation/edit state before allowing Stop."""
+    if verdict is not None:
+        state["last_verdict"] = verdict
+        state["last_reason"] = ""
+        state["last_model_tag"] = ""
+    state["last_user_input_hash"] = ""
+    state["last_block_reason_hash"] = ""
+    if clear_edits:
+        state["edited_files"] = []
+
+
+def _record_block(
+    state: dict[str, Any], user_input_hash: str, reason: str, git_root: Path | None
+) -> None:
+    """Persist block-continuation hashes and clear tracked edits for a git repo."""
+    if user_input_hash and user_input_hash != state.get("last_block_reason_hash"):
+        state["last_user_input_hash"] = user_input_hash
+    state["last_block_reason_hash"] = hashlib.sha256(
+        reason.strip().encode("utf-8")
+    ).hexdigest()
+    if git_root:
+        state["edited_files"] = []
+
+
 def handle_track(
     payload: dict[str, Any], config: dict[str, Any], runtime: str = "antigravity"
 ) -> dict[str, Any]:
@@ -982,7 +1232,7 @@ def handle_track(
 
     session_key = extract_session_id(payload, runtime)
     state = load_state(session_key)
-    changed = False
+    changed = _heal_baseline_head(state, git_root)
 
     for raw_path in candidates:
         candidate = Path(raw_path).expanduser()
@@ -1046,7 +1296,16 @@ def handle_review(
 
     session_key = extract_session_id(payload, runtime)
     state = load_state(session_key)
-    if not _is_continuation_active(payload, runtime):
+    raw_user_input = payload.get("lastUserInput") if runtime == "antigravity" else ""
+    norm_user_input = (
+        raw_user_input.strip() if isinstance(raw_user_input, str) else ""
+    )
+    user_input_hash = (
+        hashlib.sha256(norm_user_input.encode("utf-8")).hexdigest()
+        if norm_user_input
+        else ""
+    )
+    if not _is_continuation_active(payload, runtime, state, user_input_hash):
         state["turn_rounds"] = 0
 
     cwd = resolve_cwd(payload)
@@ -1054,6 +1313,7 @@ def handle_review(
     reviewed_head = ""
     reviewed_dirty_hash = ""
     if git_root:
+        _heal_baseline_head(state, git_root)
         summary, bundle, current_hash, reviewed_head, reviewed_dirty_hash = (
             collect_git_snapshot(
                 git_root,
@@ -1081,7 +1341,7 @@ def handle_review(
     if (
         not has_tracked_edits and not has_new_git_diff and not has_unfixed_needs_fix
     ) or not current_hash:
-        state["edited_files"] = []
+        _finish_turn(state)
         save_state(session_key, state)
         return allow_response(runtime, "review")
 
@@ -1099,25 +1359,21 @@ def handle_review(
                 _sync_baseline_after_review(
                     state, git_root, reviewed_head, reviewed_dirty_hash, current_hash
                 )
-                state["last_verdict"] = "CAPPED"
-                state["last_reason"] = ""
-                state["last_model_tag"] = ""
-                state["edited_files"] = []
+                _finish_turn(state, verdict="CAPPED")
                 save_state(session_key, state)
                 return allow_response(runtime, "review")
-            state["turn_rounds"] += 1
-            if git_root:
-                state["edited_files"] = []
-            save_state(session_key, state)
             prev_findings = state.get("last_reason", "").strip()
             m_tag = state.get("last_model_tag") or reviewer_cfg["provider"]
             reblock_reason = (
-                f"[AI Code Review ({m_tag}, round {state['turn_rounds']}/{max_rounds}) — NEEDS_FIX (diff unchanged)]\n\n"
+                f"[AI Code Review ({m_tag}, round {state['turn_rounds'] + 1}/{max_rounds}) — NEEDS_FIX (diff unchanged)]\n\n"
                 f"{prev_findings}\n\n"
                 f"{follow_up}"
             ).strip()
+            state["turn_rounds"] += 1
+            _record_block(state, user_input_hash, reblock_reason, git_root)
+            save_state(session_key, state)
             return block_response(runtime, reblock_reason)
-        state["edited_files"] = []
+        _finish_turn(state)
         save_state(session_key, state)
         return allow_response(runtime, "review")
 
@@ -1125,10 +1381,7 @@ def handle_review(
         _sync_baseline_after_review(
             state, git_root, reviewed_head, reviewed_dirty_hash, current_hash
         )
-        state["last_verdict"] = "CAPPED"
-        state["last_reason"] = ""
-        state["last_model_tag"] = ""
-        state["edited_files"] = []
+        _finish_turn(state, verdict="CAPPED")
         save_state(session_key, state)
         return allow_response(runtime, "review")
 
@@ -1155,8 +1408,7 @@ def handle_review(
             f"Reviewer failed to run: {err_msg}\n",
             session_key=session_key,
         )
-        if git_root:
-            state["edited_files"] = []
+        _finish_turn(state, clear_edits=bool(git_root))
         save_state(session_key, state)
         return allow_response(runtime, "review")
 
@@ -1185,8 +1437,7 @@ def handle_review(
         state["last_verdict"] = "NEEDS_FIX"
         state["last_reason"] = findings_body
         state["last_model_tag"] = model_tag
-        if git_root:
-            state["edited_files"] = []
+        _record_block(state, user_input_hash, reason, git_root)
         save_state(session_key, state)
         return block_response(runtime, reason)
 
@@ -1195,18 +1446,14 @@ def handle_review(
             f"[ai-code-review] Reviewer ({provider}) output missing VERDICT line (fail-open)",
             file=sys.stderr,
         )
-        if git_root:
-            state["edited_files"] = []
+        _finish_turn(state, clear_edits=bool(git_root))
         save_state(session_key, state)
         return allow_response(runtime, "review")
 
     _sync_baseline_after_review(
         state, git_root, reviewed_head, reviewed_dirty_hash, current_hash
     )
-    state["last_verdict"] = "PASS"
-    state["last_reason"] = ""
-    state["last_model_tag"] = ""
-    state["edited_files"] = []
+    _finish_turn(state, verdict="PASS")
     save_state(session_key, state)
     return allow_response(runtime, "review")
 

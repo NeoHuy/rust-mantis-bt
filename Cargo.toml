@@ -1,9 +1,10 @@
 [package]
 name = "rust-mantis-bt"
-version = "1.4.0"
+version = "1.5.0"
 edition = "2021"
 
 [dependencies]
+quick-xml = "0.38.4"
 axum = "0.7"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
 rusqlite = { version = "0.31", features = ["bundled"] }
@@ -14,6 +15,7 @@ serde_json = "1.0"
 tokio-stream = { version = "0.1", features = ["sync"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 regex = "1"
+lettre = { version = "0.11", default-features = false, features = ["tokio1-rustls-tls", "smtp-transport", "builder"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

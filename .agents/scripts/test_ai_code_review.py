@@ -9,7 +9,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -73,6 +75,47 @@ class AiCodeReviewHookTests(unittest.TestCase):
         }
         payload.update(extra)
         return payload
+
+    def _state(
+        self, baseline_head: str = "", edited_files: list[str] | None = None
+    ) -> dict[str, Any]:
+        st = hook.default_state()
+        st["baseline_head"] = baseline_head
+        st["edited_files"] = list(edited_files or [])
+        return st
+
+    def _track(self, conv_id: str, target_path: Path | None = None) -> None:
+        hook.handle_track(
+            {
+                "conversationId": conv_id,
+                "cwd": str(self.repo),
+                "toolCall": {
+                    "name": "edit_file",
+                    "args": {"Path": str(target_path or (self.repo / "src" / "main.rs"))},
+                },
+            },
+            self.cfg,
+        )
+
+    def _review_round(
+        self,
+        cid: str,
+        content: str,
+        review_text: str,
+        cfg: dict[str, Any] | None = None,
+        ok: bool = True,
+        err: str = "",
+        **payload_extra: Any,
+    ) -> dict[str, Any]:
+        (self.repo / "src" / "main.rs").write_text(content, encoding="utf-8")
+        payload = self._base_payload(
+            conversationId=cid,
+            terminationReason="NO_TOOL_CALL",
+            fullyIdle=True,
+            **payload_extra,
+        )
+        with mock.patch.object(hook, "run_reviewer", return_value=(ok, review_text, err)):
+            return hook.handle_review(payload, cfg or self.cfg)
 
     def test_session_start_records_baseline_and_allows_clean_stop(self) -> None:
         # Pre-existing dirty change before session starts
@@ -881,6 +924,940 @@ class AiCodeReviewHookTests(unittest.TestCase):
         loaded = hook.load_config(cfg_path)
         self.assertEqual(loaded["timeout_seconds"], 150)
         self.assertEqual(hook.resolve_reviewer_config(loaded, "codex")["provider"], "claude")
+
+    def test_resolve_cwd_multi_workspace_and_non_git_fallbacks(self) -> None:
+        non_git = self.root / "non_git_first"
+        non_git.mkdir()
+        non_git_2 = self.root / "non_git_second"
+        non_git_2.mkdir()
+        other_git = self.root / "other_git_repo"
+        other_git.mkdir()
+        _init_git_repo(other_git)
+
+        # Two git workspaces: REPO_ROOT match (listed second) and subdirectory of REPO_ROOT take precedence
+        sub_ws = self.repo / "src"
+        with mock.patch.object(hook, "REPO_ROOT", self.repo):
+            self.assertEqual(
+                hook.resolve_cwd({"cwd": str(non_git), "workspacePaths": [str(other_git), str(self.repo)]}),
+                self.repo.resolve(),
+            )
+            self.assertEqual(
+                hook.resolve_cwd({"cwd": str(non_git), "workspacePaths": [str(other_git), str(sub_ws)]}),
+                sub_ws.resolve(),
+            )
+            # Explicit Git cwd wins over workspacePaths
+            self.assertEqual(
+                hook.resolve_cwd({"cwd": str(other_git), "workspacePaths": [str(self.repo)]}),
+                other_git.resolve(),
+            )
+
+        # CLAUDE_PROJECT_DIR Git fallback wins over non-Git cwd/workspacePaths
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(other_git)}):
+            self.assertEqual(
+                hook.resolve_cwd({"cwd": str(non_git), "workspacePaths": [str(non_git_2)]}),
+                other_git.resolve(),
+            )
+
+        # All-non-Git fallback order: explicit_cwd -> ws_candidates[0] -> proj_path -> Path.cwd()
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(non_git_2)}):
+            self.assertEqual(
+                hook.resolve_cwd({"cwd": str(non_git), "workspacePaths": [str(non_git_2)]}),
+                non_git.resolve(),
+            )
+            self.assertEqual(
+                hook.resolve_cwd({"workspacePaths": [str(non_git_2)]}),
+                non_git_2.resolve(),
+            )
+            self.assertEqual(hook.resolve_cwd({}), non_git_2.resolve())
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": ""}):
+            self.assertEqual(hook.resolve_cwd({}), Path.cwd().resolve())
+
+    def test_multi_workspace_reviews_committed_changes(self) -> None:
+        non_git = self.root / "non_git_first"
+        non_git.mkdir()
+        mw_payload = {
+            "conversationId": "mw-conv-1",
+            "workspacePaths": [str(non_git), str(self.repo)],
+            "artifactDirectoryPath": str(self.artifacts),
+            "cwd": str(non_git),
+            "lastUserInput": "Implement Phase 4",
+        }
+
+        with mock.patch.object(hook, "REPO_ROOT", self.repo), mock.patch.dict(
+            os.environ, {"CLAUDE_PROJECT_DIR": ""}
+        ):
+            hook.handle_session_start(mw_payload, self.cfg)
+            state = hook.load_state("antigravity:mw-conv-1")
+            self.assertTrue(state["baseline_head"])
+
+            # Agent edits and commits & pushes before Stop (clean working tree)
+            (self.repo / "src" / "main.rs").write_text("fn main() { let x = 42; }\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=self.repo, check=True, capture_output=True)
+            subprocess.run(
+                ["git", "commit", "-m", "feat: phase 4"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+            )
+
+            with mock.patch.object(
+                hook,
+                "run_reviewer",
+                return_value=(True, "VERDICT: NEEDS_FIX\n- [NIT] src/main.rs:1 — unused x", ""),
+            ) as m_rev:
+                res = hook.handle_review(
+                    dict(mw_payload, terminationReason="NO_TOOL_CALL", fullyIdle=True),
+                    self.cfg,
+                )
+                m_rev.assert_called_once()
+                self.assertIn("Committed Changes", m_rev.call_args[0][0])
+            self.assertEqual(res["decision"], "continue")
+
+    def test_track_lazily_sets_baseline_head_without_session_start(self) -> None:
+        self._track("lazy-1")
+        state = hook.load_state("antigravity:lazy-1")
+        self.assertTrue(state["baseline_head"])
+
+        (self.repo / "src" / "main.rs").write_text("fn main() { let y = 9; }\n", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=self.repo, check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "lazy commit"], cwd=self.repo, check=True, capture_output=True)
+
+        with mock.patch.object(
+            hook, "run_reviewer", return_value=(True, "VERDICT: PASS\n- ok", "")
+        ) as m_rev:
+            res = hook.handle_review(
+                {
+                    "conversationId": "lazy-1",
+                    "cwd": str(self.repo),
+                    "terminationReason": "NO_TOOL_CALL",
+                    "fullyIdle": True,
+                },
+                self.cfg,
+            )
+            m_rev.assert_called_once()
+            self.assertIn("Committed Changes", m_rev.call_args[0][0])
+        self.assertEqual(res, {"decision": "allow"})
+
+        # Subsequent Stop with no new changes must NOT re-review already-PASSed commits
+        with mock.patch.object(hook, "run_reviewer") as m_rev_again:
+            res2 = hook.handle_review(
+                {
+                    "conversationId": "lazy-1",
+                    "cwd": str(self.repo),
+                    "terminationReason": "NO_TOOL_CALL",
+                    "fullyIdle": True,
+                },
+                self.cfg,
+            )
+            self.assertEqual(res2, {"decision": "allow"})
+            m_rev_again.assert_not_called()
+
+    def test_track_baseline_head_healing_rules(self) -> None:
+        orig_branch = subprocess.run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=self.repo,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        initial_head = hook.get_git_head(self.repo)
+        (self.repo / "src" / "main.rs").write_text("fn main() { let z = 1; }\n", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=self.repo, check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "second"], cwd=self.repo, check=True, capture_output=True)
+
+        # Create a real empty orphan commit (exit code 1 from merge-base --is-ancestor)
+        subprocess.run(["git", "checkout", "--orphan", "unrelated_branch"], cwd=self.repo, check=True, capture_output=True)
+        subprocess.run(["git", "read-tree", "--empty"], cwd=self.repo, check=True, capture_output=True)
+        subprocess.run(["git", "commit", "--allow-empty", "-m", "orphan"], cwd=self.repo, check=True, capture_output=True)
+        unrelated_real = hook.get_git_head(self.repo)
+        subprocess.run(["git", "checkout", "-f", orig_branch], cwd=self.repo, check=True, capture_output=True)
+
+        with self.subTest("ancestor baseline stays unchanged"):
+            hook.save_state("antigravity:anc-1", self._state(baseline_head=initial_head))
+            self._track("anc-1")
+            self.assertEqual(hook.load_state("antigravity:anc-1")["baseline_head"], initial_head)
+
+        with self.subTest("non-empty edited_files prevents reset"):
+            hook.save_state(
+                "antigravity:dirty-1",
+                self._state(baseline_head=unrelated_real, edited_files=["src/other.rs"]),
+            )
+            self._track("dirty-1")
+            self.assertEqual(hook.load_state("antigravity:dirty-1")["baseline_head"], unrelated_real)
+
+        with self.subTest("last_verdict NEEDS_FIX prevents reset even when edited_files is empty"):
+            st_nf = self._state(baseline_head=unrelated_real)
+            st_nf["last_verdict"] = "NEEDS_FIX"
+            hook.save_state("antigravity:nf-1", st_nf)
+            self._track("nf-1")
+            self.assertEqual(hook.load_state("antigravity:nf-1")["baseline_head"], unrelated_real)
+
+        with self.subTest("real unrelated orphan heals to current HEAD"):
+            hook.save_state("antigravity:heal-real", self._state(baseline_head=unrelated_real))
+            self._track("heal-real")
+            self.assertEqual(
+                hook.load_state("antigravity:heal-real")["baseline_head"],
+                hook.get_git_head(self.repo),
+            )
+
+        with self.subTest("invalid SHA heals to current HEAD"):
+            invalid_sha = "0000000000000000000000000000000000000000"
+            hook.save_state("antigravity:heal-invalid", self._state(baseline_head=invalid_sha))
+            self._track("heal-invalid")
+            self.assertEqual(
+                hook.load_state("antigravity:heal-invalid")["baseline_head"],
+                hook.get_git_head(self.repo),
+            )
+
+        with self.subTest("existing non-commit tree SHA heals to current HEAD"):
+            tree_sha = hook._rev_parse(self.repo, "HEAD^{tree}")
+            self.assertTrue(tree_sha)
+            hook.save_state("antigravity:heal-tree", self._state(baseline_head=tree_sha))
+            self._track("heal-tree")
+            self.assertEqual(
+                hook.load_state("antigravity:heal-tree")["baseline_head"],
+                hook.get_git_head(self.repo),
+            )
+
+        with self.subTest("amend with empty edited_files moves baseline_head to merge-base"):
+            pre_amend_head = hook.get_git_head(self.repo)
+            pre_amend_parent = subprocess.run(
+                ["git", "rev-parse", "--verify", f"{pre_amend_head}^"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            hook.save_state("antigravity:amend-1", self._state(baseline_head=pre_amend_head))
+            (self.repo / "src" / "main.rs").write_text("fn main() { let amended_tree = 1; }\n", encoding="utf-8")
+            subprocess.run(
+                ["git", "commit", "--amend", "-a", "-m", "amended"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+            )
+            amended_head = hook.get_git_head(self.repo)
+            self.assertNotEqual(pre_amend_head, amended_head)
+            self._track("amend-1")
+            self.assertEqual(hook.load_state("antigravity:amend-1")["baseline_head"], pre_amend_parent)
+
+        orig_run_git = hook.run_git
+
+        def _fake_merge_base(
+            ret: subprocess.CompletedProcess[str] | None,
+        ) -> Callable[..., subprocess.CompletedProcess[str] | None]:
+            def _fn(
+                cwd: Path, args: list[str], *a: Any, **kw: Any
+            ) -> subprocess.CompletedProcess[str] | None:
+                if args and args[0] == "merge-base":
+                    return ret
+                return orig_run_git(cwd, args, *a, **kw)
+
+            return _fn
+
+        with self.subTest("run_git None leaves baseline_head unchanged"):
+            hook.save_state("antigravity:err-1", self._state(baseline_head=initial_head))
+            with mock.patch.object(hook, "run_git", side_effect=_fake_merge_base(None)):
+                self._track("err-1")
+            self.assertEqual(hook.load_state("antigravity:err-1")["baseline_head"], initial_head)
+
+        with self.subTest("merge-base 128 on existing object leaves baseline_head unchanged"):
+            hook.save_state("antigravity:err-128", self._state(baseline_head=initial_head))
+            res_128 = subprocess.CompletedProcess(["merge-base"], 128, "", "fatal: corrupt")
+            with mock.patch.object(hook, "run_git", side_effect=_fake_merge_base(res_128)):
+                self._track("err-128")
+            self.assertEqual(hook.load_state("antigravity:err-128")["baseline_head"], initial_head)
+
+        with self.subTest("merge-base exit 2 leaves baseline_head unchanged"):
+            hook.save_state("antigravity:err-2", self._state(baseline_head=initial_head))
+            res_2 = subprocess.CompletedProcess(["merge-base"], 2, "", "usage error")
+            with mock.patch.object(hook, "run_git", side_effect=_fake_merge_base(res_2)):
+                self._track("err-2")
+            self.assertEqual(hook.load_state("antigravity:err-2")["baseline_head"], initial_head)
+
+    def test_antigravity_continuation_same_input_and_injected_block_reason(self) -> None:
+        cid = "cont-same"
+        hook.handle_session_start(self._base_payload(conversationId=cid), self.cfg)
+
+        r1 = self._review_round(cid, "fn main() { let a = 1; }\n", "VERDICT: NEEDS_FIX\n- [NIT] a=1")
+        self.assertIn("round 1/5", r1["reason"])
+
+        r2 = self._review_round(
+            cid, "fn main() { let a = 2; }\n", "VERDICT: NEEDS_FIX\n- [NIT] a=2", executionNum=1
+        )
+        self.assertIn("round 2/5", r2["reason"])
+
+        r3 = self._review_round(cid, "fn main() { let a = 3; }\n", "VERDICT: NEEDS_FIX\n- [NIT] a=3")
+        self.assertIn("round 3/5", r3["reason"])
+
+        # Antigravity putting the injected block reason into lastUserInput still continues
+        r4 = self._review_round(
+            cid,
+            "fn main() { let a = 4; }\n",
+            "VERDICT: NEEDS_FIX\n- [NIT] a=4",
+            lastUserInput=r3["reason"],
+        )
+        self.assertIn("round 4/5", r4["reason"])
+
+        # Extra unrelated payload fields alongside same lastUserInput still continue
+        cid_ex = "cont-extra"
+        hook.handle_session_start(self._base_payload(conversationId=cid_ex), self.cfg)
+        self._review_round(
+            cid_ex, "fn main() { let a = 15; }\n", "VERDICT: NEEDS_FIX\n- [NIT] a=15", lastUserInput="Prompt Extra"
+        )
+        r_extra = self._review_round(
+            cid_ex,
+            "fn main() { let a = 16; }\n",
+            "VERDICT: NEEDS_FIX\n- [NIT] a=16",
+            lastUserInput="Prompt Extra",
+            stepIdx=99,
+            last_assistant_message="changed",
+            prompt="ignored",
+        )
+        self.assertIn("round 2/5", r_extra["reason"])
+
+        # Alternating lastUserInput between original prompt and injected block reason keeps counting & hits cap
+        cid_alt = "cont-alt"
+        cfg_alt = dict(self.cfg, max_review_rounds=3)
+        hook.handle_session_start(self._base_payload(conversationId=cid_alt), cfg_alt)
+        r_alt1 = self._review_round(
+            cid_alt,
+            "fn main() { let alt = 1; }\n",
+            "VERDICT: NEEDS_FIX\n- [NIT] alt=1",
+            cfg=cfg_alt,
+            lastUserInput="Original Prompt",
+        )
+        self.assertIn("round 1/3", r_alt1["reason"])
+        r_alt2 = self._review_round(
+            cid_alt,
+            "fn main() { let alt = 2; }\n",
+            "VERDICT: NEEDS_FIX\n- [NIT] alt=2",
+            cfg=cfg_alt,
+            lastUserInput=r_alt1["reason"],
+        )
+        self.assertIn("round 2/3", r_alt2["reason"])
+        r_alt3 = self._review_round(
+            cid_alt,
+            "fn main() { let alt = 3; }\n",
+            "VERDICT: NEEDS_FIX\n- [NIT] alt=3",
+            cfg=cfg_alt,
+            lastUserInput="Original Prompt",
+        )
+        self.assertIn("round 3/3", r_alt3["reason"])
+        r_alt_cap = self._review_round(
+            cid_alt,
+            "fn main() { let alt = 4; }\n",
+            "VERDICT: NEEDS_FIX\n- [NIT] alt=4",
+            cfg=cfg_alt,
+            lastUserInput=r_alt3["reason"],
+        )
+        self.assertEqual(r_alt_cap, {"decision": "allow"})
+
+    def test_antigravity_continuation_resets_on_new_turn_signals(self) -> None:
+        with self.subTest("different lastUserInput resets even when executionNum > 0"):
+            cid = "cont-diff-1"
+            hook.handle_session_start(self._base_payload(conversationId=cid), self.cfg)
+            self._review_round(
+                cid,
+                "fn main() { let a = 4; }\n",
+                "VERDICT: NEEDS_FIX\n- [NIT] a=4",
+                lastUserInput="First",
+            )
+            r_diff = self._review_round(
+                cid,
+                "fn main() { let a = 44; }\n",
+                "VERDICT: NEEDS_FIX\n- [NIT] a=44",
+                executionNum=2,
+                lastUserInput="New",
+            )
+            self.assertIn("round 1/5", r_diff["reason"])
+
+        with self.subTest("explicit continuationActive=False resets"):
+            cid = "cont-false-1"
+            hook.handle_session_start(self._base_payload(conversationId=cid), self.cfg)
+            self._review_round(
+                cid,
+                "fn main() { let a = 5; }\n",
+                "VERDICT: NEEDS_FIX\n- [NIT] a=5",
+                lastUserInput="Same",
+            )
+            r_false = self._review_round(
+                cid,
+                "fn main() { let a = 55; }\n",
+                "VERDICT: NEEDS_FIX\n- [NIT] a=55",
+                continuationActive=False,
+                lastUserInput="Same",
+            )
+            self.assertIn("round 1/5", r_false["reason"])
+
+        with self.subTest("no lastUserInput and no continuation flags resets"):
+            cid = "cont-empty-1"
+            hook.handle_session_start(self._base_payload(conversationId=cid), self.cfg)
+            self._review_round(
+                cid,
+                "fn main() { let a = 6; }\n",
+                "VERDICT: NEEDS_FIX\n- [NIT] a=6",
+                lastUserInput="Some",
+            )
+            (self.repo / "src" / "main.rs").write_text(
+                "fn main() { let a = 66; }\n", encoding="utf-8"
+            )
+            with mock.patch.object(
+                hook,
+                "run_reviewer",
+                return_value=(True, "VERDICT: NEEDS_FIX\n- [NIT] a=66", ""),
+            ):
+                r_empty = hook.handle_review(
+                    {
+                        "conversationId": cid,
+                        "workspacePaths": [str(self.repo)],
+                        "cwd": str(self.repo),
+                        "terminationReason": "NO_TOOL_CALL",
+                        "fullyIdle": True,
+                    },
+                    self.cfg,
+                )
+            self.assertIn("round 1/5", r_empty["reason"])
+
+        with self.subTest("same lastUserInput after PASS resets"):
+            cid = "cont-pass-1"
+            hook.handle_session_start(self._base_payload(conversationId=cid), self.cfg)
+            self.assertEqual(
+                self._review_round(
+                    cid,
+                    "fn main() { let a = 7; }\n",
+                    "VERDICT: PASS\n- ok",
+                    lastUserInput="Repeat",
+                ),
+                {"decision": "allow"},
+            )
+            r_after = self._review_round(
+                cid,
+                "fn main() { let a = 8; }\n",
+                "VERDICT: NEEDS_FIX\n- [NIT] a=8",
+                lastUserInput="Repeat",
+            )
+            self.assertIn("round 1/5", r_after["reason"])
+
+        with self.subTest("no lastUserInput with executionNum=3 after PASS resets"):
+            cid = "cont-noinput-pass"
+            hook.handle_session_start(self._base_payload(conversationId=cid), self.cfg)
+            self._review_round(cid, "fn main() { let a = 9; }\n", "VERDICT: PASS\n- ok")
+            (self.repo / "src" / "main.rs").write_text(
+                "fn main() { let a = 10; }\n", encoding="utf-8"
+            )
+            with mock.patch.object(
+                hook,
+                "run_reviewer",
+                return_value=(True, "VERDICT: NEEDS_FIX\n- [NIT] a=10", ""),
+            ):
+                r_no_input = hook.handle_review(
+                    {
+                        "conversationId": cid,
+                        "workspacePaths": [str(self.repo)],
+                        "cwd": str(self.repo),
+                        "terminationReason": "NO_TOOL_CALL",
+                        "fullyIdle": True,
+                        "executionNum": 3,
+                    },
+                    self.cfg,
+                )
+            self.assertIn("round 1/5", r_no_input["reason"])
+
+        with self.subTest("executionNum=0 resets"):
+            cid = "cont-ex0"
+            hook.handle_session_start(self._base_payload(conversationId=cid), self.cfg)
+            self._review_round(
+                cid,
+                "fn main() { let a = 11; }\n",
+                "VERDICT: NEEDS_FIX\n- [NIT] a=11",
+                executionNum=0,
+                lastUserInput="X",
+            )
+            r_ex0 = self._review_round(
+                cid,
+                "fn main() { let a = 12; }\n",
+                "VERDICT: NEEDS_FIX\n- [NIT] a=12",
+                executionNum=0,
+                lastUserInput="X",
+            )
+            self.assertIn("round 1/5", r_ex0["reason"])
+
+        with self.subTest("NEEDS_FIX then reviewer error then same prompt resets"):
+            cid = "cont-err"
+            hook.handle_session_start(self._base_payload(conversationId=cid), self.cfg)
+            self._review_round(
+                cid,
+                "fn main() { let a = 13; }\n",
+                "VERDICT: NEEDS_FIX\n- [NIT] a=13",
+                lastUserInput="Err",
+            )
+            self.assertEqual(
+                self._review_round(
+                    cid,
+                    "fn main() { let a = 130; }\n",
+                    "",
+                    ok=False,
+                    err="cli failed",
+                    lastUserInput="Err",
+                ),
+                {"decision": "allow"},
+            )
+            r_after_err = self._review_round(
+                cid,
+                "fn main() { let a = 14; }\n",
+                "VERDICT: NEEDS_FIX\n- [NIT] a=14",
+                lastUserInput="Err",
+            )
+            self.assertIn("round 1/5", r_after_err["reason"])
+
+        with self.subTest(
+            "NEEDS_FIX then reviewer error then empty input with executionNum=1 resets"
+        ):
+            cid = "cont-err-empty"
+            hook.handle_session_start(self._base_payload(conversationId=cid), self.cfg)
+            self._review_round(
+                cid,
+                "fn main() { let a = 18; }\n",
+                "VERDICT: NEEDS_FIX\n- [NIT] a=18",
+                lastUserInput="ErrEmpty",
+            )
+            self.assertEqual(
+                self._review_round(
+                    cid,
+                    "fn main() { let a = 180; }\n",
+                    "",
+                    ok=False,
+                    err="cli failed",
+                    lastUserInput="ErrEmpty",
+                ),
+                {"decision": "allow"},
+            )
+            r_after_err_empty = self._review_round(
+                cid,
+                "fn main() { let a = 19; }\n",
+                "VERDICT: NEEDS_FIX\n- [NIT] a=19",
+                executionNum=1,
+            )
+            self.assertIn("round 1/5", r_after_err_empty["reason"])
+
+    def test_antigravity_reblock_unchanged_diff_with_new_prompt_caps_cleanly(self) -> None:
+        cid = "reblock-cap"
+        cfg_2 = dict(self.cfg, max_review_rounds=2)
+        hook.handle_session_start(self._base_payload(conversationId=cid), cfg_2)
+        r_init = self._review_round(
+            cid,
+            "fn main() { let a = 17; }\n",
+            "VERDICT: NEEDS_FIX\n- [NIT] a=17",
+            cfg=cfg_2,
+            lastUserInput="Prompt A",
+        )
+        self.assertIn("round 1/2", r_init["reason"])
+
+        with mock.patch.object(hook, "run_reviewer") as m_rev_none:
+            payload_b = self._base_payload(
+                conversationId=cid,
+                terminationReason="NO_TOOL_CALL",
+                fullyIdle=True,
+                lastUserInput="Prompt B",
+            )
+            r_b1 = hook.handle_review(payload_b, cfg_2)
+            self.assertIn("round 1/2", r_b1["reason"])
+            r_b2 = hook.handle_review(payload_b, cfg_2)
+            self.assertIn("round 2/2", r_b2["reason"])
+            r_b_cap = hook.handle_review(payload_b, cfg_2)
+            self.assertEqual(r_b_cap, {"decision": "allow"})
+            m_rev_none.assert_not_called()
+
+    def test_handle_review_heals_stale_baseline_after_amend_without_track(self) -> None:
+        with self.subTest("message-only amend does not re-call reviewer"):
+            hook.handle_session_start(self._base_payload(), self.cfg)
+            (self.repo / "src" / "main.rs").write_text(
+                "fn main() { let x = 1; }\n", encoding="utf-8"
+            )
+            subprocess.run(["git", "add", "."], cwd=self.repo, check=True, capture_output=True)
+            subprocess.run(
+                ["git", "commit", "-m", "c1"], cwd=self.repo, check=True, capture_output=True
+            )
+            with mock.patch.object(hook, "run_reviewer", return_value=(True, "VERDICT: PASS\n- ok", "")):
+                self.assertEqual(
+                    hook.handle_review(
+                        self._base_payload(terminationReason="NO_TOOL_CALL", fullyIdle=True),
+                        self.cfg,
+                    ),
+                    {"decision": "allow"},
+                )
+
+            subprocess.run(
+                ["git", "commit", "--amend", "--allow-empty", "-m", "msg only"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+            )
+            with mock.patch.object(hook, "run_reviewer") as m_rev_msg:
+                self.assertEqual(
+                    hook.handle_review(
+                        self._base_payload(terminationReason="NO_TOOL_CALL", fullyIdle=True),
+                        self.cfg,
+                    ),
+                    {"decision": "allow"},
+                )
+                m_rev_msg.assert_not_called()
+
+        with self.subTest("shell amend with code edit reviews via merge-base"):
+            (self.repo / "src" / "main.rs").write_text(
+                "fn main() { let x = 99; /* shell amend */ }\n", encoding="utf-8"
+            )
+            subprocess.run(
+                ["git", "commit", "--amend", "-a", "-m", "amended via shell"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+            )
+            with mock.patch.object(
+                hook, "run_reviewer", return_value=(True, "VERDICT: NEEDS_FIX\n- [NIT] x=99", "")
+            ) as m_rev:
+                res = hook.handle_review(
+                    self._base_payload(terminationReason="NO_TOOL_CALL", fullyIdle=True),
+                    self.cfg,
+                )
+                m_rev.assert_called_once()
+                self.assertIn("Committed Changes", m_rev.call_args[0][0])
+                self.assertIn("shell amend", m_rev.call_args[0][0])
+            self.assertEqual(res["decision"], "continue")
+
+        with self.subTest("tracked edit then amend heals despite non-empty edited_files"):
+            cid_amend = "amend-tracked"
+            hook.handle_session_start(self._base_payload(conversationId=cid_amend), self.cfg)
+            self._track(cid_amend)
+            (self.repo / "src" / "main.rs").write_text(
+                "fn main() { let amended_with_track = 1; }\n", encoding="utf-8"
+            )
+            subprocess.run(
+                ["git", "commit", "--amend", "-a", "-m", "amended with track"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+            )
+
+            with mock.patch.object(
+                hook, "run_reviewer", return_value=(True, "VERDICT: PASS\n- ok", "")
+            ) as m_rev_amend:
+                res_amend = hook.handle_review(
+                    self._base_payload(
+                        conversationId=cid_amend,
+                        terminationReason="NO_TOOL_CALL",
+                        fullyIdle=True,
+                    ),
+                    self.cfg,
+                )
+                self.assertEqual(res_amend, {"decision": "allow"})
+                m_rev_amend.assert_called_once()
+                prompt_text = m_rev_amend.call_args[0][0]
+                self.assertIn("Committed Changes", prompt_text)
+                self.assertIn("amended_with_track", prompt_text)
+            self.assertEqual(
+                hook.load_state(f"antigravity:{cid_amend}")["baseline_head"],
+                hook.get_git_head(self.repo),
+            )
+
+        with self.subTest("shell amend then track other file still reviews amended commit"):
+            cid_amend_track = "amend-then-track"
+            hook.handle_session_start(self._base_payload(conversationId=cid_amend_track), self.cfg)
+            (self.repo / "src" / "main.rs").write_text(
+                "fn main() { let shell_amended_then_tracked = 1; }\n", encoding="utf-8"
+            )
+            subprocess.run(
+                ["git", "commit", "--amend", "-a", "-m", "shell amend before track"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+            )
+            other_file = self.repo / "src" / "other.rs"
+            other_file.write_text("pub fn helper() {}\n", encoding="utf-8")
+            self._track(cid_amend_track, other_file)
+            with mock.patch.object(
+                hook, "run_reviewer", return_value=(True, "VERDICT: PASS\n- ok", "")
+            ) as m_rev_at:
+                res_at = hook.handle_review(
+                    self._base_payload(
+                        conversationId=cid_amend_track,
+                        terminationReason="NO_TOOL_CALL",
+                        fullyIdle=True,
+                    ),
+                    self.cfg,
+                )
+                self.assertEqual(res_at, {"decision": "allow"})
+                m_rev_at.assert_called_once()
+                self.assertIn("shell_amended_then_tracked", m_rev_at.call_args[0][0])
+
+        with self.subTest("amend then commit on same branch reviews both commits"):
+            cid_ac = "amend-then-commit"
+            hook.handle_session_start(self._base_payload(conversationId=cid_ac), self.cfg)
+            (self.repo / "src" / "main.rs").write_text(
+                "fn main() { let amend_then_commit_c1 = 1; }\n", encoding="utf-8"
+            )
+            subprocess.run(
+                ["git", "commit", "--amend", "-a", "-m", "c1 amended"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+            )
+            (self.repo / "src" / "follow.rs").write_text(
+                "pub fn amend_then_commit_c2() {}\n", encoding="utf-8"
+            )
+            subprocess.run(
+                ["git", "add", "src/follow.rs"], cwd=self.repo, check=True, capture_output=True
+            )
+            subprocess.run(
+                ["git", "commit", "-m", "c2 follow"], cwd=self.repo, check=True, capture_output=True
+            )
+            with mock.patch.object(
+                hook, "run_reviewer", return_value=(True, "VERDICT: PASS\n- ok", "")
+            ) as m_rev_ac:
+                res_ac = hook.handle_review(
+                    self._base_payload(
+                        conversationId=cid_ac,
+                        terminationReason="NO_TOOL_CALL",
+                        fullyIdle=True,
+                    ),
+                    self.cfg,
+                )
+                self.assertEqual(res_ac, {"decision": "allow"})
+                m_rev_ac.assert_called_once()
+                prompt_ac = m_rev_ac.call_args[0][0]
+                self.assertIn("Committed Changes", prompt_ac)
+                self.assertIn("amend_then_commit_c1", prompt_ac)
+                self.assertIn("amend_then_commit_c2", prompt_ac)
+            self.assertEqual(
+                hook.load_state(f"antigravity:{cid_ac}")["baseline_head"],
+                hook.get_git_head(self.repo),
+            )
+
+        with self.subTest("amend then commit then force-push on same branch reviews both commits"):
+            cid_acp = "amend-then-commit-pushed"
+            cur_br = subprocess.run(
+                ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            bare_remote = Path(self.tmp.name) / "bare-remote.git"
+            subprocess.run(
+                ["git", "init", "--bare", str(bare_remote)],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "remote", "add", "origin", str(bare_remote)],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "push", "-u", "origin", cur_br],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+            )
+
+            hook.handle_session_start(self._base_payload(conversationId=cid_acp), self.cfg)
+            (self.repo / "src" / "main.rs").write_text(
+                "fn main() { let amend_push_c1 = 1; }\n", encoding="utf-8"
+            )
+            subprocess.run(
+                ["git", "commit", "--amend", "-a", "-m", "c1 amended pushed"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+            )
+            (self.repo / "src" / "follow_pushed.rs").write_text(
+                "pub fn amend_push_c2() {}\n", encoding="utf-8"
+            )
+            subprocess.run(
+                ["git", "add", "src/follow_pushed.rs"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "commit", "-m", "c2 follow pushed"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "push", "-f", "origin", f"HEAD:{cur_br}"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+            )
+
+            with mock.patch.object(
+                hook, "run_reviewer", return_value=(True, "VERDICT: PASS\n- ok", "")
+            ) as m_rev_acp:
+                res_acp = hook.handle_review(
+                    self._base_payload(
+                        conversationId=cid_acp,
+                        terminationReason="NO_TOOL_CALL",
+                        fullyIdle=True,
+                    ),
+                    self.cfg,
+                )
+                self.assertEqual(res_acp, {"decision": "allow"})
+                m_rev_acp.assert_called_once()
+                prompt_acp = m_rev_acp.call_args[0][0]
+                self.assertIn("Committed Changes", prompt_acp)
+                self.assertIn("amend_push_c1", prompt_acp)
+                self.assertIn("amend_push_c2", prompt_acp)
+            self.assertEqual(
+                hook.load_state(f"antigravity:{cid_acp}")["baseline_head"],
+                hook.get_git_head(self.repo),
+            )
+
+        with self.subTest("pull --rebase onto own remote tracking ref resets to HEAD without upstream leak"):
+            cid_pr = "pull-rebase-own-remote"
+            cur_br_pr = subprocess.run(
+                ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            # Reuses `origin` bare remote configured in the previous subtest
+            subprocess.run(
+                ["git", "push", "-f", "-u", "origin", cur_br_pr],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+            )
+
+            second_clone = Path(self.tmp.name) / "second-clone"
+            subprocess.run(
+                ["git", "clone", "-b", cur_br_pr, str(bare_remote), str(second_clone)],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "config", "user.name", "Teammate"],
+                cwd=second_clone,
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "config", "user.email", "teammate@example.com"],
+                cwd=second_clone,
+                check=True,
+                capture_output=True,
+            )
+            (second_clone / "remote_teammate.txt").write_text(
+                "REMOTE_TEAMMATE_ONLY\n", encoding="utf-8"
+            )
+            subprocess.run(
+                ["git", "add", "remote_teammate.txt"],
+                cwd=second_clone,
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "commit", "-m", "teammate upstream commit"],
+                cwd=second_clone,
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "push", "origin", cur_br_pr],
+                cwd=second_clone,
+                check=True,
+                capture_output=True,
+            )
+
+            (self.repo / "src" / "local_s1.rs").write_text(
+                "pub fn local_s1() {}\n", encoding="utf-8"
+            )
+            subprocess.run(
+                ["git", "add", "src/local_s1.rs"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "commit", "-m", "local s1"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+            )
+            hook.handle_session_start(self._base_payload(conversationId=cid_pr), self.cfg)
+            subprocess.run(
+                ["git", "pull", "--rebase"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+            )
+
+            with mock.patch.object(hook, "run_reviewer") as m_rev_pr:
+                res_pr = hook.handle_review(
+                    self._base_payload(
+                        conversationId=cid_pr,
+                        terminationReason="NO_TOOL_CALL",
+                        fullyIdle=True,
+                    ),
+                    self.cfg,
+                )
+                self.assertEqual(res_pr, {"decision": "allow"})
+                m_rev_pr.assert_not_called()
+
+        with self.subTest("rebase onto upstream branch resets to HEAD without upstream leak"):
+            cid_reb = "rebase-no-upstream-leak"
+            orig_br = subprocess.run(
+                ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            subprocess.run(
+                ["git", "checkout", "-b", "upstream_new"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+            )
+            (self.repo / "upstream.txt").write_text("UPSTREAM_ONLY\n", encoding="utf-8")
+            subprocess.run(
+                ["git", "add", "upstream.txt"], cwd=self.repo, check=True, capture_output=True
+            )
+            subprocess.run(
+                ["git", "commit", "-m", "upstream"], cwd=self.repo, check=True, capture_output=True
+            )
+            subprocess.run(
+                ["git", "checkout", orig_br], cwd=self.repo, check=True, capture_output=True
+            )
+
+            # Start session on S1 (child of base) so S1 -> rebase onto upstream_new makes S1 non-ancestor of HEAD
+            (self.repo / "src" / "main.rs").write_text(
+                "fn main() { let s1 = 1; }\n", encoding="utf-8"
+            )
+            subprocess.run(
+                ["git", "add", "src/main.rs"], cwd=self.repo, check=True, capture_output=True
+            )
+            subprocess.run(["git", "commit", "-m", "s1"], cwd=self.repo, check=True, capture_output=True)
+            hook.handle_session_start(self._base_payload(conversationId=cid_reb), self.cfg)
+            subprocess.run(
+                ["git", "rebase", "upstream_new"], cwd=self.repo, check=True, capture_output=True
+            )
+
+            with mock.patch.object(hook, "run_reviewer") as m_rev_reb:
+                res_reb = hook.handle_review(
+                    self._base_payload(
+                        conversationId=cid_reb,
+                        terminationReason="NO_TOOL_CALL",
+                        fullyIdle=True,
+                    ),
+                    self.cfg,
+                )
+                self.assertEqual(res_reb, {"decision": "allow"})
+                m_rev_reb.assert_not_called()
 
 
 if __name__ == "__main__":

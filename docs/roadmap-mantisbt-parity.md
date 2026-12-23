@@ -11,16 +11,16 @@ This document summarizes the feature comparison between `rust-mantis-bt` and ups
 | Feature Area | MantisBT 2.28.4 (Upstream) | `rust-mantis-bt` | Status |
 | :--- | :--- | :--- | :--- |
 | Issue CRUD, Notes, History, Attachments, Monitors, Relationships | Full lifecycle + Revisions, Clone, Move, Bulk actions, Sticky, Reminders, Sponsorship | Full lifecycle: CRUD, Notes edit/visibility, Revisions, Optimistic Locking, Clone, Move, Bulk (`bug_actiongroup`), Sticky, Monitors, Reminders, Relationships, Multi-file upload/preview (no Sponsorships) | **Completed (Phase 2)** |
-| Workflow & Permissions UI | Workflow Transitions matrix, Thresholds, Graphviz, DB Config editor | Hardcoded in application logic (no configuration UI) | **Not implemented** |
+| Workflow & Permissions UI | Workflow Transitions matrix, Thresholds, Graphviz, DB Config editor | Hierarchical `mantis_config_table` resolution, Permissions Report, Workflow Thresholds, Workflow Transitions Matrix + blocking-dependency guard, Email Notifications Matrix, Config Report Editor | **Completed (Phase 4)** |
 | Dashboard (`My View`), Filtering & Export | 9 configurable boxes + Timeline; multi-select/ANY-ALL/Custom Field filters + Permalinks; CSV, Excel, Print, Word, RSS | 9 configurable boxes + Activity Timeline; multi-select `ALL`/`ANY` + Custom Field filters + Permalinks; CSV, Excel XML, Print, Word, token-authenticated RSS | **Completed (Phase 3)** |
 | Planning & Reporting | Roadmap, Changelog, Summary (15+ tables) + MantisGraph (Chart.js), Billing (date range, rate, export) | Roadmap, Changelog, extended Summary (14 tables) + SVG Status Donut & Issues Trend charts, date-filtered Billing with rates & exports | **Completed (Phase 3)** |
-| Projects, Subprojects, Categories, Versions, Docs | Full CRUD + cross-project copy + Project Documentation (`proj_doc_*`) | Basic CRUD + subproject cycle check; missing copy actions & Project Docs | **Partial (~65%)** |
+| Projects, Subprojects, Categories, Versions, Docs | Full CRUD + cross-project copy + Project Documentation (`proj_doc_*`) | Full CRUD, subproject cycle check, cross-project copy (categories, versions, users, custom fields), and Project Documentation (`proj_doc_*`) | **Completed (Phase 4)** |
 | Custom Fields & Tags | 11 types with typed rendering/validation/regex/required/dynamic values + Tag detail/merge | All 11 types with typed rendering/validation, regex (ReDoS-safe), dynamic values (`=versions`/`=categories`), Tag detail & CRUD (no Tag merge) | **Partial (~90%)** |
-| Users, Auth, Preferences & Profiles | LDAP/HTTP/MD5, Signup verification, Lost password, CAPTCHA, Anonymous, Impersonation, Pruning, Prefs, Profiles | Local auth (PBKDF2-SHA256), direct signup, lockout; remaining flows missing | **Partial (~35%)** |
+| Users, Auth, Preferences & Profiles | LDAP/HTTP/MD5, Signup verification, Lost password, CAPTCHA, Anonymous, Impersonation, Pruning, Prefs, Profiles | Local auth (PBKDF2-SHA256), lockout, User Preferences & Profiles, Lost Password, Email Verification, Admin Re-Auth, User Impersonation, Account Pruning (no LDAP/CAPTCHA/Anonymous) | **Completed (Phase 4)** |
 | Plugin System | 83 event hooks + 4 bundled plugins (`MantisCoreFormatting`, `MantisGraph`, `XmlImportExport`, `Gravatar`) | Toggle table + active `MantisCoreFormatting` (Markdown, `#123`/`~123` links, `@mention`) & `EventAuditLog` (charts built-in without plugin) | **Partial (~35%)** |
-| API (REST & SOAP) | Full REST API (~40+ routes, OpenAPI, ETag) + SOAP API (72 operations) | Basic REST API (9 routes), no SOAP | **Partial (~20%)** |
-| Email, i18n, Admin & Other Integrations | SMTP/PHPMailer + DKIM/S-MIME, 66 languages, Timezones, Wiki, OpenSearch, 16 Admin Checks | SendGrid API only (plain text), English & UTC only, no Admin Checks/Wiki | **Partial (~20%)** |
-| **MCP Server (AI Agent)** | Not available | Built-in SSE MCP Server with 8 tools | **Rust-only capability** |
+| API (REST & SOAP) | Full REST API (~40+ routes, OpenAPI, ETag) + SOAP API (72 operations) | Issue and resource endpoints, ETags and [OpenAPI](../assets/openapi.json), no SOAP | **In progress (Phase 5)** |
+| Email, i18n, Admin & Other Integrations | SMTP/PHPMailer + DKIM/S-MIME, 66 languages, Timezones, Wiki, OpenSearch, 16 Admin Checks | SMTP (`lettre` rustls) + SendGrid API, Email Matrix + User Prefs routing, System Health/Security Checks, Attachment Storage Migration, Maintenance Mode (English, partial Vietnamese UI and localized web timestamps) | **Partial (~60%)** |
+| **MCP Server (AI Agent)** | Not available | Built-in SSE MCP Server with 19 tools | **Rust-only capability** |
 
 ---
 
@@ -43,8 +43,8 @@ This document summarizes the feature comparison between `rust-mantis-bt` and ups
 | **Phase 1** | **Quick Wins & Closing Half-Built Features** | Wire existing DB columns/routes, fix filter pagination, complete Custom Fields rendering & validation | **Completed** (Milestones 1–4, `valid_regexp`, Roadmap subprojects/scoping, `tests/backward_compat_test.rs`) |
 | **Phase 2** | **Daily Issue & Note Workflows** | Bulk actions, Clone/Move, Bugnote editing + Revisions, Markdown & `#123`/`@mention`, multi-file upload & preview | **Completed** (Milestones 1–4 + polish: bugnote editing/revisions/optimistic locking, clone/move/bulk actions, `MantisCoreFormatting` Markdown/mentions, monitors/reminders/multi-file uploads) |
 | **Phase 3** | **Advanced Filtering, Reporting & Exports** | Multi-select filters, column customization, Print/Excel/RSS, Activity Timeline, extended Summary & Charts | **Completed** (Milestones 1–3: multi-select filters & custom columns, Print/Word/Excel/RSS exports, Activity Timeline & 9 My View boxes, extended Summary/Billing/SVG charts) |
-| **Phase 4** | **Configuration UI, Auth & SMTP** | Web UI for Workflow/Thresholds/Email Matrix, User Prefs & Profiles, Lost Password/Verification, SMTP | Pending |
-| **Phase 5** | **API Ecosystem, MCP Parity, Migration & i18n** | REST API parity with MantisBT 2.28, enhanced MCP tools, XML Import/Export, localization & Timezones | Pending |
+| **Phase 4** | **Configuration UI, Auth & SMTP** | Web UI for Workflow/Thresholds/Email Matrix, User Prefs & Profiles, Lost Password/Verification, SMTP | **Completed** (Milestones 1–3: hierarchical config UI & runtime workflow enforcement, user prefs/profiles/lost-password/reauth/impersonation/prune/copy/proj_doc, SMTP transport, notification routing, system checks, attachment migration & maintenance mode) |
+| **Phase 5** | **API Ecosystem, MCP Parity & i18n** | REST API parity with MantisBT 2.28, enhanced MCP tools, localization & Timezones | **In progress** (see Section 4 for scope and limitations) |
 
 ---
 
@@ -117,7 +117,7 @@ This document summarizes the feature comparison between `rust-mantis-bt` and ups
 
 ---
 
-### Phase 4 — Configuration Management, Advanced Auth & Email SMTP
+### Phase 4 — Configuration Management, Advanced Auth & Email SMTP (Completed)
 
 *Goal: Make the system enterprise-ready with runtime configuration without code edits.*
 
@@ -140,20 +140,16 @@ This document summarizes the feature comparison between `rust-mantis-bt` and ups
 
 ---
 
-### Phase 5 — REST API & MCP Parity, Data Migration & i18n
+### Phase 5 — REST API & MCP Parity & i18n
 
-*Goal: Achieve full ecosystem parity for external integrations, AI agents, and migrating data from PHP MantisBT.*
+*Goal: Achieve full ecosystem parity for external integrations and AI agents.*
 
-1. **REST API Parity with MantisBT 2.28** ([`src/controllers/api.rs`](../src/controllers/api.rs))
-   - Expand `/api/rest/issues/:id`: add `files` (upload/download/delete), `tags`, `monitors`, `relationships`, `DELETE /notes/:note_id`; support `custom_fields`, `tags`, and `handler` on create/patch, plus `filter_id` and `select` on queries.
-   - Add CRUD endpoints for `/api/rest/projects` (including `versions`, `subprojects`, `users`, `handlers`), `/api/rest/users` (including `reset`, `tokens`), `/api/rest/filters`, and `/api/rest/config`.
-   - Add `ETag` / `If-None-Match` support and publish an OpenAPI specification.
-2. **MCP Server Enhancements** ([`src/mcp/tools.rs`](../src/mcp/tools.rs))
-   - Include `tags`, `relationships`, `custom_fields`, and `attachments` in `get_issue` responses (currently `tags` is mentioned in the tool description but omitted from the JSON payload).
-   - Add MCP tools for tags, relationships, filters, and attachment metadata.
-3. **XML Import/Export & Localization (i18n)**
-   - Support XML issue import/export compatible with upstream `XmlImportExport` (`mantis.dtd`) to ease data migration.
-   - Add lightweight i18n support (starting with English + Vietnamese) and render timestamps in the user's configured `timezone` instead of fixed UTC.
+1. **REST API** — [OpenAPI document](../assets/openapi.json) served at `/openapi.json`.
+   - Issues support notes, file upload/download, monitors, tags, relationships, handler assignment, custom fields, saved filters and field selection. Project, version, subproject, membership, user, token, filter and configuration routes are implemented. JSON reads support conditional requests.
+   - Remaining verification includes comparing payloads and response codes with PHP clients. Operation counts include aliases and do not measure compatibility.
+   - [Issue XML transfer](../README.md#mantisbt-issue-xml) supports MantisBT 2.28.4 format 1 via REST, including notes, custom fields and attachments. Imports are administrator-only and atomic per document.
+2. **MCP** — [19 tools](../README.md#3-available-mcp-tools), including tags, relationships, saved filters and attachment metadata. `get_issue` includes readable custom fields, tags, visible relationships and file metadata. The save tool supports a subset of advanced filter fields.
+3. **Localization** — Browser language selects English or Vietnamese labels across the web UI. Dynamic messages without translations fall back to English. Timestamps use the effective user timezone with UTC fallback.
 
 ---
 
@@ -168,9 +164,9 @@ This document summarizes the feature comparison between `rust-mantis-bt` and ups
 
 ## 6. Regression Testing & Legacy Data Compatibility Strategy
 
-### 6.1. Current Test Coverage & Gaps
+### 6.1. Historical test coverage before Phase 1
 
-- **Current baseline (~207 automated tests prior to Phase 1):**
+- **Original baseline (~207 automated tests prior to Phase 1):**
   - ~167 unit tests organized 1:1 alongside modules (`src/*_test.rs`, `src/models/models_test.rs`, `src/controllers/*_test.rs`, `src/views/*_test.rs`).
   - 40 HTTP/integration tests under [`tests/`](../tests) (`subproject1_http_test.rs` – `subproject5_http_test.rs`, `mcp_test.rs`, `test_sendgrid_mailer.rs`, `test_jira_*.rs`), plus the manual test script [`tests/manual_test.sh`](../tests/manual_test.sh).
   - Every PR passes the mandatory quality gate (`cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test`), catching regressions in core flows.
@@ -209,7 +205,7 @@ Maintain a dedicated integration test suite in `tests/backward_compat_test.rs` (
 - **Phase 4:**
   - Cover hierarchical `(project_id, user_id)` configuration in `mantis_config_table`, Workflow Transitions matrix (with default fallbacks), `mantis_user_pref_table`, `mantis_user_profile_table`, Lost Password / Email Verification / Admin Re-auth flows, and SMTP integration tests alongside SendGrid.
 - **Phase 5:**
-  - Expand `subproject5_http_test.rs` and [`tests/mcp_test.rs`](../tests/mcp_test.rs) to assert backward-compatible JSON payloads across REST API and MCP tools while adding new fields/endpoints (`files`, `tags`, `monitors`, `relationships`), plus `mantis.dtd` XML Import/Export round-trip tests.
+  - Expand `subproject5_http_test.rs` and [`tests/mcp_test.rs`](../tests/mcp_test.rs) to assert backward-compatible JSON payloads across REST API and MCP tools while adding new fields/endpoints (`files`, `tags`, `monitors`, `relationships`).
 
 ### 6.4. Verification Gate & Safe Upgrade Procedure (SQLite WAL)
 

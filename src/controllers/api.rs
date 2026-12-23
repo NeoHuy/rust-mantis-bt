@@ -1,19 +1,29 @@
+pub(super) use issue_files::{decode_base64, encode_base64};
+mod common;
+mod issue_extras;
+mod issue_files;
+mod issues;
+
+#[cfg(test)]
+use common::{enum_obj, IdNameRef};
+#[cfg(test)]
+use issue_extras::{rest_add_issue_note, RestAddNotePayload};
+#[cfg(test)]
+use issues::{rest_update_issue, IssuesListQuery, RestCreateIssuePayload, RestPatchIssuePayload};
+
 use crate::auth::{make_cookie_header_with_path, parse_cookies, ApiAuth, AuthContext};
 use crate::controllers::parse_bool;
 use crate::db::Db;
-use crate::models::{
-    AccessLevel, BugFilter, BugPriority, BugReproducibility, BugResolution, BugSeverity, BugStatus,
-    BugUpdate, ViewState,
-};
+use crate::models::AccessLevel;
 use crate::views;
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::header::{HeaderMap, SET_COOKIE};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::Json;
 use axum::Router;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 #[derive(Deserialize, Default)]
@@ -206,68 +216,56 @@ pub async fn manage_plugin_toggle(
 
 // ─── MantisBT-Compatible JSON REST API (`/api/rest/...`) ────────────────────
 
-fn enum_obj(id: i32, name: &str) -> Value {
-    json!({
-        "id": id,
-        "name": name,
-        "label": name
-    })
-}
-
-pub async fn rest_users_me(auth: ApiAuth) -> Response {
+pub async fn rest_users_me(State(db): State<Db>, auth: ApiAuth) -> Response {
     let u = &auth.user;
     let role_name = AccessLevel::from_i32(u.access_level)
         .map(|a| a.as_str())
         .unwrap_or("viewer");
     Json(json!({
+        "language":"english",
+        "timezone":db.get_effective_user_pref(u.id,0).timezone,
+        "created_at":common::iso_timestamp(u.date_created),
+        "projects":db.list_visible_projects(u).unwrap_or_default().into_iter().map(|(p,_)|json!({"id":p.id,"name":p.name})).collect::<Vec<_>>(),
         "id": u.id,
         "name": u.username,
         "real_name": u.realname,
         "email": u.email,
         "enabled": u.enabled != 0,
         "protected": u.protected != 0,
-        "access_level": enum_obj(u.access_level, role_name)
+        "access_level": common::enum_obj(u.access_level, role_name)
     }))
     .into_response()
+}
+
+fn project_json(db: &Db, p: &crate::models::Project, level: i32) -> Value {
+    let mut value = super::rest_resources::serialize_project(db, p);
+    value["access_level"] = common::enum_obj(
+        level,
+        AccessLevel::from_i32(level)
+            .map(|a| a.as_str())
+            .unwrap_or("viewer"),
+    );
+    let fields: Vec<_> = db
+        .list_custom_fields_for_project(p.id)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|f| level >= f.access_level_r)
+        .map(|f| json!({"id":f.id,"name":f.name,"type":f.field_type}))
+        .collect();
+    value["custom_fields"] = Value::Array(fields);
+    value
 }
 
 pub async fn rest_list_projects(State(db): State<Db>, auth: ApiAuth) -> Response {
     let visible = db.list_visible_projects(&auth.user).unwrap_or_default();
     let mut projects_json = Vec::new();
     for (p, _depth) in visible {
-        let cats: Vec<Value> = db
-            .list_effective_categories(p.id)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|c| json!({ "id": c.id, "name": c.name, "project_id": c.project_id }))
-            .collect();
-        let versions: Vec<Value> = db
-            .list_versions(p.id)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|v| {
-                json!({
-                    "id": v.id,
-                    "name": v.version,
-                    "description": v.description,
-                    "released": v.released != 0,
-                    "obsolete": v.obsolete != 0
-                })
-            })
-            .collect();
-        let vs_name = ViewState::from_i32(p.view_state)
-            .map(|v| v.as_str())
-            .unwrap_or("public");
-        projects_json.push(json!({
-            "id": p.id,
-            "name": p.name,
-            "status": p.status,
-            "description": p.description,
-            "enabled": p.enabled != 0,
-            "view_state": enum_obj(p.view_state, vs_name),
-            "categories": cats,
-            "versions": versions
-        }));
+        let level = db
+            .effective_access_level(&auth.user, p.id)
+            .unwrap_or_default();
+        if level >= 10 {
+            projects_json.push(project_json(&db, &p, level));
+        }
     }
 
     Json(json!({ "projects": projects_json })).into_response()
@@ -296,678 +294,7 @@ pub async fn rest_get_project(
                 .into_response()
         }
     };
-    let cats: Vec<Value> = db
-        .list_effective_categories(p.id)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|c| json!({ "id": c.id, "name": c.name, "project_id": c.project_id }))
-        .collect();
-    let versions: Vec<Value> = db
-        .list_versions(p.id)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|v| {
-            json!({
-                "id": v.id,
-                "name": v.version,
-                "description": v.description,
-                "released": v.released != 0,
-                "obsolete": v.obsolete != 0
-            })
-        })
-        .collect();
-    let vs_name = ViewState::from_i32(p.view_state)
-        .map(|v| v.as_str())
-        .unwrap_or("public");
-
-    Json(json!({
-        "projects": [{
-            "id": p.id,
-            "name": p.name,
-            "status": p.status,
-            "description": p.description,
-            "enabled": p.enabled != 0,
-            "view_state": enum_obj(p.view_state, vs_name),
-            "categories": cats,
-            "versions": versions
-        }]
-    }))
-    .into_response()
-}
-
-fn serialize_issue_json(db: &Db, bug_id: i64, user_access: i32) -> Option<Value> {
-    let full = db.get_bug_full(bug_id).ok().flatten()?;
-    let b = &full.bug;
-
-    let proj_name = db
-        .get_project_by_id(b.project_id)
-        .ok()
-        .flatten()
-        .map(|p| p.name)
-        .unwrap_or_default();
-    let cat_name = db
-        .get_category_by_id(b.category_id)
-        .ok()
-        .flatten()
-        .map(|c| c.name)
-        .unwrap_or_else(|| "General".to_string());
-    let reporter_name = db
-        .get_user_by_id(b.reporter_id)
-        .ok()
-        .flatten()
-        .map(|u| u.username)
-        .unwrap_or_default();
-    let handler_val = if b.handler_id > 0 {
-        let hname = db
-            .get_user_by_id(b.handler_id)
-            .ok()
-            .flatten()
-            .map(|u| u.username)
-            .unwrap_or_default();
-        json!({ "id": b.handler_id, "name": hname })
-    } else {
-        Value::Null
-    };
-
-    let status_str = BugStatus::from_i32(b.status)
-        .map(|s| s.as_str())
-        .unwrap_or("new");
-    let res_str = BugResolution::from_i32(b.resolution)
-        .map(|s| s.as_str())
-        .unwrap_or("open");
-    let pri_str = BugPriority::from_i32(b.priority)
-        .map(|s| s.as_str())
-        .unwrap_or("normal");
-    let sev_str = BugSeverity::from_i32(b.severity)
-        .map(|s| s.as_str())
-        .unwrap_or("minor");
-    let rep_str = BugReproducibility::from_i32(b.reproducibility)
-        .map(|s| s.as_str())
-        .unwrap_or("have not tried");
-    let vs_str = ViewState::from_i32(b.view_state)
-        .map(|v| v.as_str())
-        .unwrap_or("public");
-
-    let notes: Vec<Value> = db
-        .list_bugnotes(b.id, user_access)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|n| {
-            let n_vs = ViewState::from_i32(n.view_state)
-                .map(|s| s.as_str())
-                .unwrap_or("public");
-            json!({
-                "id": n.id,
-                "reporter": { "id": n.reporter_id },
-                "text": n.note,
-                "view_state": enum_obj(n.view_state, n_vs),
-                "time_tracking": n.time_tracking,
-                "created_at": n.date_submitted
-            })
-        })
-        .collect();
-
-    let tags: Vec<Value> = db
-        .list_bug_tags(b.id)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|t| json!({ "id": t.tag_id, "name": t.tag_name }))
-        .collect();
-
-    let custom_fields: Vec<Value> = db
-        .get_custom_field_values_for_bug(b.id)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|cf| user_access >= cf.access_level_r)
-        .map(|cf| {
-            json!({
-                "field": { "id": cf.field_id, "name": cf.field_name },
-                "value": cf.value
-            })
-        })
-        .collect();
-
-    let attachments: Vec<Value> = db
-        .list_bug_files(b.id)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|f| {
-            json!({
-                "id": f.id,
-                "filename": f.filename,
-                "size": f.filesize,
-                "content_type": f.file_type
-            })
-        })
-        .collect();
-
-    Some(json!({
-        "id": b.id,
-        "summary": b.summary,
-        "description": full.description,
-        "steps_to_reproduce": full.steps_to_reproduce,
-        "additional_information": full.additional_information,
-        "project": { "id": b.project_id, "name": proj_name },
-        "category": { "id": b.category_id, "name": cat_name },
-        "version": b.version,
-        "fixed_in_version": b.fixed_in_version,
-        "target_version": b.target_version,
-        "reporter": { "id": b.reporter_id, "name": reporter_name },
-        "handler": handler_val,
-        "status": enum_obj(b.status, status_str),
-        "resolution": enum_obj(b.resolution, res_str),
-        "view_state": enum_obj(b.view_state, vs_str),
-        "priority": enum_obj(b.priority, pri_str),
-        "severity": enum_obj(b.severity, sev_str),
-        "reproducibility": enum_obj(b.reproducibility, rep_str),
-        "notes": notes,
-        "tags": tags,
-        "custom_fields": custom_fields,
-        "attachments": attachments,
-        "created_at": b.date_submitted,
-        "updated_at": b.last_updated
-    }))
-}
-
-#[derive(Deserialize, Default)]
-pub struct IssuesListQuery {
-    pub project_id: Option<i64>,
-    pub page: Option<usize>,
-    pub page_size: Option<usize>,
-}
-
-pub async fn rest_list_issues(
-    State(db): State<Db>,
-    auth: ApiAuth,
-    Query(q): Query<IssuesListQuery>,
-) -> Response {
-    let filter = BugFilter {
-        project_id: q.project_id,
-        ..Default::default()
-    };
-    let bugs = db.filter_bugs(&filter, &auth.user).unwrap_or_default();
-    let page_size = q.page_size.unwrap_or(50).clamp(1, 500);
-    let page = q.page.unwrap_or(1).max(1);
-    let start = (page - 1) * page_size;
-
-    let mut issues_json = Vec::new();
-    for b in bugs.into_iter().skip(start).take(page_size) {
-        let eff = db
-            .effective_access_level(&auth.user, b.project_id)
-            .unwrap_or(0);
-        if let Some(val) = serialize_issue_json(&db, b.id, eff) {
-            issues_json.push(val);
-        }
-    }
-
-    Json(json!({ "issues": issues_json })).into_response()
-}
-
-pub async fn rest_get_issue(State(db): State<Db>, auth: ApiAuth, Path(id): Path<i64>) -> Response {
-    let bug = match db.get_bug(id) {
-        Ok(Some(b)) => b,
-        _ => {
-            return (
-                StatusCode::NOT_FOUND,
-                Json(json!({ "message": format!("Issue #{} not found", id) })),
-            )
-                .into_response()
-        }
-    };
-    let eff = db
-        .effective_access_level(&auth.user, bug.project_id)
-        .unwrap_or(0);
-    if !Db::can_view_bug(auth.user.id, eff, &bug) {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "message": "Access denied to this issue" })),
-        )
-            .into_response();
-    }
-
-    match serialize_issue_json(&db, id, eff) {
-        Some(issue) => Json(json!({ "issues": [issue] })).into_response(),
-        None => (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "message": "Issue not found" })),
-        )
-            .into_response(),
-    }
-}
-
-#[derive(Deserialize, Default, Serialize)]
-pub struct IdNameRef {
-    pub id: Option<i64>,
-    pub name: Option<String>,
-}
-
-#[derive(Deserialize)]
-pub struct RestCreateIssuePayload {
-    pub summary: String,
-    pub description: Option<String>,
-    pub steps_to_reproduce: Option<String>,
-    pub additional_information: Option<String>,
-    pub project: IdNameRef,
-    pub category: Option<IdNameRef>,
-    pub priority: Option<IdNameRef>,
-    pub severity: Option<IdNameRef>,
-    pub reproducibility: Option<IdNameRef>,
-    pub view_state: Option<IdNameRef>,
-    pub version: Option<String>,
-    pub target_version: Option<String>,
-}
-
-pub async fn rest_create_issue(
-    State(db): State<Db>,
-    auth: ApiAuth,
-    Json(payload): Json<RestCreateIssuePayload>,
-) -> Response {
-    let project_id = payload.project.id.unwrap_or(0);
-    if project_id <= 0 {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "message": "project.id is required" })),
-        )
-            .into_response();
-    }
-
-    let eff = db
-        .effective_access_level(&auth.user, project_id)
-        .unwrap_or(0);
-    if eff < 25 {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "message": "Reporter access required to create issues" })),
-        )
-            .into_response();
-    }
-
-    let category_id = payload.category.as_ref().and_then(|c| c.id).unwrap_or(1);
-    let priority = payload.priority.as_ref().and_then(|p| p.id).unwrap_or(30) as i32;
-    let severity = payload.severity.as_ref().and_then(|s| s.id).unwrap_or(50) as i32;
-    let reproducibility = payload
-        .reproducibility
-        .as_ref()
-        .and_then(|r| r.id)
-        .unwrap_or(70) as i32;
-    let view_state = payload.view_state.as_ref().and_then(|v| v.id).unwrap_or(10) as i32;
-
-    let mentions = crate::models::collect_mentions(&[
-        payload.description.as_deref().unwrap_or(""),
-        payload.steps_to_reproduce.as_deref().unwrap_or(""),
-        payload.additional_information.as_deref().unwrap_or(""),
-    ]);
-
-    match db.create_bug_with_mentions(
-        project_id,
-        auth.user.id,
-        category_id,
-        &payload.summary,
-        payload.description.as_deref().unwrap_or(""),
-        payload.steps_to_reproduce.as_deref().unwrap_or(""),
-        payload.additional_information.as_deref().unwrap_or(""),
-        priority,
-        severity,
-        reproducibility,
-        payload.version.as_deref().unwrap_or(""),
-        "",
-        "",
-        "",
-        view_state,
-        &mentions,
-    ) {
-        Ok(bug_id) => {
-            if let Some(ref tv) = payload.target_version {
-                let _ = db.update_bug_fields(
-                    bug_id,
-                    auth.user.id,
-                    BugUpdate {
-                        target_version: Some(tv.clone()),
-                        ..Default::default()
-                    },
-                );
-            }
-
-            // Mention notifications
-            if !mentions.is_empty() {
-                let context_text = crate::models::combine_context(
-                    &payload.summary,
-                    &[
-                        payload.description.as_deref().unwrap_or(""),
-                        payload.steps_to_reproduce.as_deref().unwrap_or(""),
-                        payload.additional_information.as_deref().unwrap_or(""),
-                    ],
-                );
-                if let Err(e) =
-                    db.notify_bug_mentions(bug_id, auth.user.id, &mentions, false, &context_text)
-                {
-                    eprintln!("[rest] failed to notify mentions on issue create: {}", e);
-                }
-            }
-
-            let issue_json =
-                serialize_issue_json(&db, bug_id, eff).unwrap_or(json!({ "id": bug_id }));
-            (StatusCode::CREATED, Json(json!({ "issue": issue_json }))).into_response()
-        }
-        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "message": e }))).into_response(),
-    }
-}
-
-#[derive(Deserialize, Default)]
-pub struct RestPatchIssuePayload {
-    pub summary: Option<String>,
-    pub description: Option<String>,
-    pub steps_to_reproduce: Option<String>,
-    pub additional_information: Option<String>,
-    pub status: Option<IdNameRef>,
-    pub resolution: Option<IdNameRef>,
-    pub handler: Option<IdNameRef>,
-    pub priority: Option<IdNameRef>,
-    pub severity: Option<IdNameRef>,
-    pub target_version: Option<String>,
-    pub fixed_in_version: Option<String>,
-}
-
-pub async fn rest_update_issue(
-    State(db): State<Db>,
-    auth: ApiAuth,
-    Path(id): Path<i64>,
-    Json(payload): Json<RestPatchIssuePayload>,
-) -> Response {
-    let bug = match db.get_bug(id) {
-        Ok(Some(b)) => b,
-        _ => {
-            return (
-                StatusCode::NOT_FOUND,
-                Json(json!({ "message": format!("Issue #{} not found", id) })),
-            )
-                .into_response()
-        }
-    };
-
-    let eff = db
-        .effective_access_level(&auth.user, bug.project_id)
-        .unwrap_or(0);
-    if bug.view_state == 50 && eff < 55 && bug.reporter_id != auth.user.id {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "message": "Access denied to private issue" })),
-        )
-            .into_response();
-    }
-    let can_edit = eff >= 40 || (eff >= 25 && bug.reporter_id == auth.user.id);
-    if !can_edit {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "message": "Insufficient access to update issue" })),
-        )
-            .into_response();
-    }
-
-    let handler_id = payload.handler.and_then(|h| h.id);
-    if let Some(hid) = handler_id {
-        if hid != bug.handler_id && eff < 55 {
-            return (
-                StatusCode::FORBIDDEN,
-                Json(json!({ "message": "Developer access required to assign issues" })),
-            )
-                .into_response();
-        }
-    }
-
-    let requested_status_change = payload
-        .status
-        .as_ref()
-        .and_then(|s| s.id)
-        .map(|v| v as i32)
-        .filter(|&new_st| new_st != bug.status);
-
-    if let Some(new_st) = requested_status_change {
-        if bug.status == 90 && new_st != 20 && new_st != 90 {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({
-                    "message": "Closed bug can only be reopened to feedback (status 20)"
-                })),
-            )
-                .into_response();
-        }
-        let is_reporter_reopen =
-            bug.status == 80 && new_st == 20 && eff >= 25 && bug.reporter_id == auth.user.id;
-        if !is_reporter_reopen {
-            let required_level = if new_st == 90 {
-                70
-            } else if new_st == 80 || bug.status >= 80 {
-                55
-            } else {
-                40
-            };
-            if eff < required_level {
-                return (
-                    StatusCode::FORBIDDEN,
-                    Json(
-                        json!({ "message": "Insufficient access level for this status transition" }),
-                    ),
-                )
-                    .into_response();
-            }
-        }
-    }
-
-    let old_full = db.get_bug_full(id).ok().flatten();
-    let old_mentions: std::collections::HashSet<String> = if let Some(ref f) = old_full {
-        let mut m = std::collections::HashSet::new();
-        for u in crate::models::extract_mentions(&f.description) {
-            m.insert(u.to_ascii_lowercase());
-        }
-        for u in crate::models::extract_mentions(&f.steps_to_reproduce) {
-            m.insert(u.to_ascii_lowercase());
-        }
-        for u in crate::models::extract_mentions(&f.additional_information) {
-            m.insert(u.to_ascii_lowercase());
-        }
-        m
-    } else {
-        std::collections::HashSet::new()
-    };
-
-    let effective_summary = payload
-        .summary
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(&bug.summary)
-        .to_string();
-    let new_desc = payload.description.clone();
-    let new_steps = payload.steps_to_reproduce.clone();
-    let new_add = payload.additional_information.clone();
-
-    let update = BugUpdate {
-        summary: payload.summary,
-        description: payload.description,
-        steps_to_reproduce: payload.steps_to_reproduce,
-        additional_information: payload.additional_information,
-        priority: payload.priority.and_then(|p| p.id).map(|v| v as i32),
-        severity: payload.severity.and_then(|s| s.id).map(|v| v as i32),
-        handler_id,
-        target_version: payload.target_version,
-        fixed_in_version: payload.fixed_in_version,
-        ..Default::default()
-    };
-
-    if let Err(e) = db.update_bug_fields(id, auth.user.id, update) {
-        return (StatusCode::BAD_REQUEST, Json(json!({ "message": e }))).into_response();
-    }
-
-    // Mention notifications for newly added mentions
-    let updated_mentions = crate::models::collect_mentions(&[
-        new_desc.as_deref().unwrap_or(""),
-        new_steps.as_deref().unwrap_or(""),
-        new_add.as_deref().unwrap_or(""),
-    ]);
-    let newly_added = crate::models::diff_new_mentions(&old_mentions, &updated_mentions);
-    if !newly_added.is_empty() {
-        let base_context = crate::models::combine_context(
-            &effective_summary,
-            &[
-                new_desc.as_deref().unwrap_or(""),
-                new_steps.as_deref().unwrap_or(""),
-                new_add.as_deref().unwrap_or(""),
-            ],
-        );
-        let context = if let Some(new_st) = requested_status_change {
-            let status_name = BugStatus::from_i32(new_st)
-                .map(|s| s.as_str())
-                .unwrap_or("updated");
-            format!("[Status changed to {}]\n\n{}", status_name, base_context)
-        } else {
-            base_context
-        };
-        if let Err(e) = db.notify_bug_mentions(id, auth.user.id, &newly_added, false, &context) {
-            eprintln!("[rest] failed to notify mentions on issue update: {}", e);
-        }
-    }
-
-    if let Some(new_st) = requested_status_change {
-        let res_code = payload
-            .resolution
-            .and_then(|r| r.id)
-            .map(|v| v as i32)
-            .unwrap_or(bug.resolution);
-        if let Err(e) = db.change_bug_status_with_exclude(
-            id,
-            auth.user.id,
-            new_st,
-            res_code,
-            None,
-            &newly_added,
-        ) {
-            return (StatusCode::BAD_REQUEST, Json(json!({ "message": e }))).into_response();
-        }
-    }
-
-    let issue_json = serialize_issue_json(&db, id, eff).unwrap_or(json!({ "id": id }));
-    Json(json!({ "issues": [issue_json] })).into_response()
-}
-
-pub async fn rest_delete_issue(
-    State(db): State<Db>,
-    auth: ApiAuth,
-    Path(id): Path<i64>,
-) -> Response {
-    let bug = match db.get_bug(id) {
-        Ok(Some(b)) => b,
-        _ => {
-            return (
-                StatusCode::NOT_FOUND,
-                Json(json!({ "message": format!("Issue #{} not found", id) })),
-            )
-                .into_response()
-        }
-    };
-
-    let eff = db
-        .effective_access_level(&auth.user, bug.project_id)
-        .unwrap_or(0);
-    if eff < 70 {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "message": "Manager access required to delete issues" })),
-        )
-            .into_response();
-    }
-
-    let _ = db.delete_bug(id);
-    StatusCode::NO_CONTENT.into_response()
-}
-
-#[derive(Deserialize)]
-pub struct RestAddNotePayload {
-    pub text: String,
-    pub view_state: Option<IdNameRef>,
-    pub time_tracking: Option<i32>,
-}
-
-pub async fn rest_add_issue_note(
-    State(db): State<Db>,
-    auth: ApiAuth,
-    Path(id): Path<i64>,
-    Json(payload): Json<RestAddNotePayload>,
-) -> Response {
-    let bug = match db.get_bug(id) {
-        Ok(Some(b)) => b,
-        _ => {
-            return (
-                StatusCode::NOT_FOUND,
-                Json(json!({ "message": format!("Issue #{} not found", id) })),
-            )
-                .into_response()
-        }
-    };
-
-    let eff = db
-        .effective_access_level(&auth.user, bug.project_id)
-        .unwrap_or(0);
-    if eff < 25 || !Db::can_view_bug(auth.user.id, eff, &bug) {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "message": "Reporter access required to add bugnotes" })),
-        )
-            .into_response();
-    }
-
-    let vs = payload.view_state.and_then(|v| v.id).unwrap_or(10) as i32;
-    if vs == 50 && eff < 55 {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "message": "Developer access required to add private bugnotes" })),
-        )
-            .into_response();
-    }
-    let mins = if eff >= 55 {
-        crate::models::clamp_time_tracking_minutes(i64::from(payload.time_tracking.unwrap_or(0)))
-    } else {
-        0
-    };
-
-    let mentions = crate::models::collect_mentions(&[&payload.text]);
-
-    match db.add_bugnote_with_time_and_mentions(
-        id,
-        auth.user.id,
-        &payload.text,
-        vs,
-        mins,
-        &mentions,
-    ) {
-        Ok(note_id) => {
-            if !mentions.is_empty() {
-                if let Err(e) = db.notify_bug_mentions(
-                    id,
-                    auth.user.id,
-                    &mentions,
-                    vs == crate::models::VIEW_STATE_PRIVATE,
-                    &payload.text,
-                ) {
-                    eprintln!("[rest] failed to notify mentions on add_note: {}", e);
-                }
-            }
-
-            let note = db.get_bugnote_by_id(note_id).ok().flatten();
-            (
-                StatusCode::CREATED,
-                Json(json!({
-                    "note": {
-                        "id": note_id,
-                        "text": note.as_ref().map(|n| n.note.as_str()).unwrap_or(&payload.text),
-                        "time_tracking": mins
-                    }
-                })),
-            )
-                .into_response()
-        }
-        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "message": e }))).into_response(),
-    }
+    Json(json!({"projects":[project_json(&db,&p,eff)]})).into_response()
 }
 
 async fn account_manage_api_tokens_redirect() -> Redirect {
@@ -975,6 +302,8 @@ async fn account_manage_api_tokens_redirect() -> Redirect {
 }
 
 pub fn router() -> Router<Db> {
+    let upload_limit = issue_files::upload_body_limit();
+
     Router::new()
         .route("/api_tokens_page", get(api_tokens_page))
         .route(
@@ -993,15 +322,59 @@ pub fn router() -> Router<Db> {
         .route("/api/rest/projects/:id", get(rest_get_project))
         .route(
             "/api/rest/issues",
-            get(rest_list_issues).post(rest_create_issue),
+            get(issues::rest_list_issues)
+                .merge(post(issues::rest_create_issue).layer(DefaultBodyLimit::max(upload_limit))),
         )
         .route(
             "/api/rest/issues/:id",
-            get(rest_get_issue)
-                .patch(rest_update_issue)
-                .delete(rest_delete_issue),
+            get(issues::rest_get_issue)
+                .patch(issues::rest_update_issue)
+                .delete(issues::rest_delete_issue),
         )
-        .route("/api/rest/issues/:id/notes", post(rest_add_issue_note))
+        .route(
+            "/api/rest/issues/:id/notes",
+            get(issue_extras::rest_list_issue_notes).post(issue_extras::rest_add_issue_note),
+        )
+        .route(
+            "/api/rest/issues/:id/notes/:note_id",
+            delete(issue_extras::rest_delete_issue_note)
+                .patch(issue_extras::rest_update_issue_note),
+        )
+        .route(
+            "/api/rest/issues/:id/files",
+            get(issue_files::rest_list_issue_files).merge(
+                post(issue_files::rest_add_issue_files).layer(DefaultBodyLimit::max(upload_limit)),
+            ),
+        )
+        .route(
+            "/api/rest/issues/:id/files/:file_id",
+            get(issue_files::rest_get_issue_file).delete(issue_files::rest_delete_issue_file),
+        )
+        .route(
+            "/api/rest/issues/:id/tags",
+            get(issue_extras::rest_list_issue_tags).post(issue_extras::rest_attach_issue_tags),
+        )
+        .route(
+            "/api/rest/issues/:id/tags/:tag_id",
+            delete(issue_extras::rest_detach_issue_tag),
+        )
+        .route(
+            "/api/rest/issues/:id/monitors",
+            get(issue_extras::rest_list_issue_monitors).post(issue_extras::rest_add_issue_monitors),
+        )
+        .route(
+            "/api/rest/issues/:id/monitors/:user_id",
+            delete(issue_extras::rest_remove_issue_monitor_user),
+        )
+        .route(
+            "/api/rest/issues/:id/relationships",
+            get(issue_extras::rest_list_issue_relationships)
+                .post(issue_extras::rest_add_issue_relationship),
+        )
+        .route(
+            "/api/rest/issues/:id/relationships/:rel_id",
+            delete(issue_extras::rest_delete_issue_relationship),
+        )
 }
 
 #[cfg(test)]

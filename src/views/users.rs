@@ -32,12 +32,24 @@ pub fn render_manage_users_page_with_prefix(
             .map(|a| a.as_str())
             .unwrap_or("unknown");
         let enabled_badge = if u.enabled == 1 {
-            r#"<span class="badge badge-success">enabled</span>"#
+            if crate::views::locale::language() == "vi" {
+                r#"<span class="badge badge-success">đã bật</span>"#
+            } else {
+                r#"<span class="badge badge-success">enabled</span>"#
+            }
         } else {
-            r#"<span class="badge badge-danger">disabled</span>"#
+            if crate::views::locale::language() == "vi" {
+                r#"<span class="badge badge-danger">đã tắt</span>"#
+            } else {
+                r#"<span class="badge badge-danger">disabled</span>"#
+            }
         };
         let protected_badge = if u.protected == 1 {
-            r#"<span class="badge badge-warning">protected</span>"#
+            if crate::views::locale::language() == "vi" {
+                r#"<span class="badge badge-warning">được bảo vệ</span>"#
+            } else {
+                r#"<span class="badge badge-warning">protected</span>"#
+            }
         } else {
             ""
         };
@@ -52,9 +64,9 @@ pub fn render_manage_users_page_with_prefix(
                 <td>{}</td>
                 <td>
                     <div class="flex flex-wrap items-center gap-1">
-                        <a href="/manage_user_edit_page/{}" class="btn btn-white btn-round btn-sm"><i class="fa fa-pencil" aria-hidden="true"></i> Edit</a>
+                        <a href="/manage_user_edit_page/{}" class="btn btn-white btn-round btn-sm"><i class="fa fa-pencil" aria-hidden="true"></i> {i18n_edit}</a>
                         <form action="/manage_user_delete/{}" method="POST" class="inline-block m-0" data-confirm="Are you sure you want to delete this user?">
-                            <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> Delete</button>
+                            <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> {i18n_delete}</button>
                         </form>
                     </div>
                 </td>
@@ -69,7 +81,10 @@ pub fn render_manage_users_page_with_prefix(
             protected_badge,
             u.id,
             u.id,
-        ));
+
+        i18n_edit = crate::views::locale::tr("Edit"),
+        i18n_delete = crate::views::locale::tr("Delete"),
+));
     }
 
     let enabled_checked = if enabled_only { "checked" } else { "" };
@@ -95,8 +110,10 @@ pub fn render_manage_users_page_with_prefix(
         format!("/manage_user_page?{}", base_qs.trim_start_matches('&'))
     };
     letter_links.push_str(&format!(
-        r#"<a href="{}" class="{}">All</a>"#,
-        all_href, all_cls
+        r#"<a href="{}" class="{}">{i18n_all}</a>"#,
+        all_href,
+        all_cls,
+        i18n_all = crate::views::locale::tr("All"),
     ));
 
     let num_cls = if prefix == "0-9" {
@@ -129,8 +146,8 @@ pub fn render_manage_users_page_with_prefix(
             <div class="widget-header">
                 <h4 class="widget-title"><i class="fa fa-users" aria-hidden="true"></i> Manage Users ({})</h4>
                 <div class="widget-toolbar flex gap-2">
-                    <a href="/manage_user_prune" class="btn btn-white btn-round btn-sm"><i class="fa fa-scissors" aria-hidden="true"></i> Prune Accounts</a>
-                    <a href="/manage_user_create_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-user-plus" aria-hidden="true"></i> Create New Account</a>
+                    <a href="/manage_user_prune" class="btn btn-white btn-round btn-sm"><i class="fa fa-scissors" aria-hidden="true"></i> {i18n_prune_accounts}</a>
+                    <a href="/manage_user_create_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-user-plus" aria-hidden="true"></i> {i18n_create_new_account}</a>
                 </div>
             </div>
             <div class="widget-body">
@@ -139,26 +156,26 @@ pub fn render_manage_users_page_with_prefix(
                 </nav>
                 <form method="GET" action="/manage_user_page" class="flex flex-wrap items-center gap-3 mb-3 pb-3 border-b border-[#e5e5e5]">
                     <input type="hidden" name="prefix" value="{}" />
-                    <label for="search">Search:</label>
+                    <label for="search">{i18n_search}</label>
                     <input type="text" name="search" id="search" value="{}" placeholder="Filter by username, real name or email" class="!w-64" />
                     <label class="flex items-center cursor-pointer">
-                        <input type="checkbox" name="filter_enabled" value="1" {} /> Enabled only
+                        <input type="checkbox" name="filter_enabled" value="1" {} /> {i18n_enabled_only}
                     </label>
-                    <button type="submit" class="btn btn-primary btn-sm"><i class="fa fa-filter" aria-hidden="true"></i> Apply Filter</button>
-                    <a href="/manage_user_page" class="btn btn-white btn-round btn-sm">Reset</a>
+                    <button type="submit" class="btn btn-primary btn-sm"><i class="fa fa-filter" aria-hidden="true"></i> {i18n_apply_filter}</button>
+                    <a href="/manage_user_page" class="btn btn-white btn-round btn-sm">{i18n_reset}</a>
                 </form>
 
                 <div class="table-responsive">
                     <table class="data-table">
                         <thead>
                             <tr>
-                                <th>Username</th>
-                                <th>Real Name</th>
+                                <th>{i18n_username}</th>
+                                <th>{i18n_real_name}</th>
                                 <th>Email</th>
-                                <th>Access Level</th>
-                                <th>Status</th>
-                                <th>Protection</th>
-                                <th>Actions</th>
+                                <th>{i18n_access_level}</th>
+                                <th>{i18n_status}</th>
+                                <th>{i18n_protection}</th>
+                                <th>{i18n_actions}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -174,14 +191,88 @@ pub fn render_manage_users_page_with_prefix(
         html_escape(prefix),
         html_escape(search),
         enabled_checked,
-        rows_html
+        rows_html,
+        i18n_prune_accounts = crate::views::locale::tr("Prune Accounts"),
+        i18n_create_new_account = crate::views::locale::tr("Create New Account"),
+        i18n_search = crate::views::locale::tr("Search:"),
+        i18n_enabled_only = crate::views::locale::tr("Enabled only"),
+        i18n_apply_filter = crate::views::locale::tr("Apply Filter"),
+        i18n_reset = crate::views::locale::tr("Reset"),
+        i18n_username = crate::views::locale::tr("Username"),
+        i18n_real_name = crate::views::locale::tr("Real Name"),
+        i18n_access_level = crate::views::locale::tr("Access Level"),
+        i18n_status = crate::views::locale::tr("Status"),
+        i18n_protection = crate::views::locale::tr("Protection"),
+        i18n_actions = crate::views::locale::tr("Actions"),
     );
 
     render_layout("Manage Users", ctx, None, &content)
 }
 
 pub fn render_user_create_page(ctx: &AuthContext) -> Html<String> {
-    let content = r#"
+    let content = if crate::views::locale::language() == "vi" {
+        r#"
+    <div class="widget-box widget-color-blue2">
+        <div class="widget-header">
+            <h4 class="widget-title"><i class="fa fa-user-plus" aria-hidden="true"></i> Tạo tài khoản</h4>
+        </div>
+        <div class="widget-body">
+            <form method="POST" action="/manage_user_create">
+                <div class="table-responsive">
+                    <table class="form-table">
+                        <tr>
+                            <td class="label-col">Tên đăng nhập <span class="required">*</span></td>
+                            <td class="input-col"><input type="text" name="username" required autofocus /></td>
+                        </tr>
+                        <tr>
+                            <td class="label-col">Họ tên</td>
+                            <td class="input-col"><input type="text" name="realname" /></td>
+                        </tr>
+                        <tr>
+                            <td class="label-col">Email</td>
+                            <td class="input-col"><input type="email" name="email" /></td>
+                        </tr>
+                        <tr>
+                            <td class="label-col">Mật khẩu <span class="required">*</span></td>
+                            <td class="input-col"><input type="password" name="password" required /></td>
+                        </tr>
+                        <tr>
+                            <td class="label-col">Quyền truy cập</td>
+                            <td class="input-col">
+                                <select name="access_level">
+                                    <option value="10">người xem (10)</option>
+                                    <option value="25" selected>người báo cáo (25)</option>
+                                    <option value="40">người cập nhật (40)</option>
+                                    <option value="55">lập trình viên (55)</option>
+                                    <option value="70">quản lý (70)</option>
+                                    <option value="90">quản trị viên (90)</option>
+                                </select>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="label-col">Đã bật</td>
+                            <td class="input-col">
+                                <label><input type="checkbox" name="enabled" value="1" checked /> Tài khoản đang hoạt động và có thể đăng nhập</label>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="label-col">Được bảo vệ</td>
+                            <td class="input-col">
+                                <label><input type="checkbox" name="protected" value="1" /> Không thể sửa hoặc xóa tài khoản được bảo vệ</label>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+                <div class="mt-3.5 flex gap-2">
+                    <button type="submit" class="btn btn-primary"><i class="fa fa-user-plus" aria-hidden="true"></i> Tạo người dùng</button>
+                    <a href="/manage_user_page" class="btn btn-secondary">Hủy</a>
+                </div>
+            </form>
+        </div>
+    </div>
+    "#
+    } else {
+        r#"
     <div class="widget-box widget-color-blue2">
         <div class="widget-header">
             <h4 class="widget-title"><i class="fa fa-user-plus" aria-hidden="true"></i> Create User Account</h4>
@@ -240,7 +331,8 @@ pub fn render_user_create_page(ctx: &AuthContext) -> Html<String> {
             </form>
         </div>
     </div>
-    "#;
+    "#
+    };
 
     render_layout("Create User", ctx, None, content)
 }
@@ -288,11 +380,12 @@ pub fn render_user_edit_page_with_flash(
             r#"
             <div class="mt-3 pt-3 border-t border-[#e0e6ed]">
                 <form action="/manage_user_delete/{}" method="POST" class="inline-block m-0" data-confirm="Are you sure you want to delete this user?">
-                    <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> Delete User</button>
+                    <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-trash-o" aria-hidden="true"></i> {i18n_delete_user}</button>
                 </form>
             </div>
             "#,
-            target_user.id
+            target_user.id,
+            i18n_delete_user = crate::views::locale::tr("Delete User"),
         )
     } else {
         String::new()
@@ -313,11 +406,11 @@ pub fn render_user_edit_page_with_flash(
                     <div class="table-responsive">
                         <table class="form-table">
                         <tr>
-                            <td class="label-col">Username</td>
+                            <td class="label-col">{i18n_username}</td>
                             <td class="input-col"><input type="text" value="{}" disabled /></td>
                         </tr>
                         <tr>
-                            <td class="label-col">Real Name</td>
+                            <td class="label-col">{i18n_real_name}</td>
                             <td class="input-col"><input type="text" name="realname" value="{}" /></td>
                         </tr>
                         <tr>
@@ -325,11 +418,11 @@ pub fn render_user_edit_page_with_flash(
                             <td class="input-col"><input type="email" name="email" value="{}" /></td>
                         </tr>
                         <tr>
-                            <td class="label-col">Password</td>
+                            <td class="label-col">{i18n_password}</td>
                             <td class="input-col"><input type="password" name="password" placeholder="Leave blank to keep current password" /></td>
                         </tr>
                         <tr>
-                            <td class="label-col">Access Level</td>
+                            <td class="label-col">{i18n_access_level}</td>
                             <td class="input-col">
                                 <select name="access_level">
                                     {}
@@ -337,22 +430,22 @@ pub fn render_user_edit_page_with_flash(
                             </td>
                         </tr>
                         <tr>
-                            <td class="label-col">Enabled</td>
+                            <td class="label-col">{i18n_enabled}</td>
                             <td class="input-col">
-                                <label><input type="checkbox" name="enabled" value="1" {} /> Enabled</label>
+                                <label><input type="checkbox" name="enabled" value="1" {} /> {i18n_enabled}</label>
                             </td>
                         </tr>
                         <tr>
-                            <td class="label-col">Protected</td>
+                            <td class="label-col">{i18n_protected}</td>
                             <td class="input-col">
-                                <label><input type="checkbox" name="protected" value="1" {} /> Protected</label>
+                                <label><input type="checkbox" name="protected" value="1" {} /> {i18n_protected}</label>
                             </td>
                         </tr>
                         </table>
                     </div>
                     <div class="mt-3.5 flex gap-2">
-                        <button type="submit" class="btn btn-primary"><i class="fa fa-save" aria-hidden="true"></i> Update User</button>
-                        <a href="/manage_user_page" class="btn btn-secondary">Cancel</a>
+                        <button type="submit" class="btn btn-primary"><i class="fa fa-save" aria-hidden="true"></i> {i18n_update_user}</button>
+                        <a href="/manage_user_page" class="btn btn-secondary">{i18n_cancel}</a>
                     </div>
                 </form>
                 {}
@@ -369,6 +462,14 @@ pub fn render_user_edit_page_with_flash(
         enabled_checked,
         protected_checked,
         delete_btn,
+        i18n_username = crate::views::locale::tr("Username"),
+        i18n_real_name = crate::views::locale::tr("Real Name"),
+        i18n_password = crate::views::locale::tr("Password"),
+        i18n_access_level = crate::views::locale::tr("Access Level"),
+        i18n_enabled = crate::views::locale::tr("Enabled"),
+        i18n_protected = crate::views::locale::tr("Protected"),
+        i18n_update_user = crate::views::locale::tr("Update User"),
+        i18n_cancel = crate::views::locale::tr("Cancel"),
     );
 
     render_layout("Edit User", ctx, flash, &content)
@@ -377,8 +478,9 @@ pub fn render_user_edit_page_with_flash(
 pub fn render_user_create_error(ctx: &AuthContext, err: &str) -> (StatusCode, Html<String>) {
     let content = format!(
         r#"<p>Failed to create user: {}</p>
-        <p class="mt-3"><a href="/manage_user_create_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-arrow-left" aria-hidden="true"></i> Back</a></p>"#,
-        html_escape(err)
+        <p class="mt-3"><a href="/manage_user_create_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-arrow-left" aria-hidden="true"></i> {i18n_back}</a></p>"#,
+        html_escape(err),
+        i18n_back = crate::views::locale::tr("Back"),
     );
     (
         StatusCode::BAD_REQUEST,
@@ -393,9 +495,10 @@ pub fn render_user_update_error(
 ) -> (StatusCode, Html<String>) {
     let content = format!(
         r#"<p>Failed to update user: {}</p>
-        <p class="mt-3"><a href="/manage_user_edit_page/{}" class="btn btn-white btn-round btn-sm"><i class="fa fa-arrow-left" aria-hidden="true"></i> Back</a></p>"#,
+        <p class="mt-3"><a href="/manage_user_edit_page/{}" class="btn btn-white btn-round btn-sm"><i class="fa fa-arrow-left" aria-hidden="true"></i> {i18n_back}</a></p>"#,
         html_escape(err),
-        id
+        id,
+        i18n_back = crate::views::locale::tr("Back"),
     );
     (
         StatusCode::BAD_REQUEST,
@@ -406,8 +509,9 @@ pub fn render_user_update_error(
 pub fn render_user_delete_error(ctx: &AuthContext, err: &str) -> (StatusCode, Html<String>) {
     let content = format!(
         r#"<p>Failed to delete user: {}</p>
-        <p class="mt-3"><a href="/manage_user_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-arrow-left" aria-hidden="true"></i> Back</a></p>"#,
-        html_escape(err)
+        <p class="mt-3"><a href="/manage_user_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-arrow-left" aria-hidden="true"></i> {i18n_back}</a></p>"#,
+        html_escape(err),
+        i18n_back = crate::views::locale::tr("Back"),
     );
     (
         StatusCode::BAD_REQUEST,
@@ -431,7 +535,7 @@ pub fn render_user_prune_page(
 
     let mut rows = String::new();
     if candidates.is_empty() {
-        rows.push_str(r#"<tr><td colspan="5" class="text-center text-gray-500">No unused accounts eligible for pruning.</td></tr>"#);
+        rows.push_str(if crate::views::locale::language()=="vi" {r#"<tr><td colspan="5" class="text-center text-gray-500">Không có tài khoản nào đủ điều kiện xóa.</td></tr>"#} else {r#"<tr><td colspan="5" class="text-center text-gray-500">No unused accounts eligible for pruning.</td></tr>"#});
     } else {
         for (idx, u) in candidates.iter().enumerate() {
             let row_cls = if idx % 2 == 0 {
@@ -473,29 +577,29 @@ pub fn render_user_prune_page(
 
     let content = format!(
         r#"{msg_html}{err_html}
-        <div class="section-title"><i class="fa fa-scissors" aria-hidden="true"></i> Prune Unused Accounts</div>
+        <div class="section-title"><i class="fa fa-scissors" aria-hidden="true"></i> {i18n_prune_unused_accounts}</div>
         <div class="widget-box widget-color-blue2">
             <div class="widget-header">
-                <h4 class="widget-title"><i class="fa fa-filter" aria-hidden="true"></i> Prune Criteria</h4>
+                <h4 class="widget-title"><i class="fa fa-filter" aria-hidden="true"></i> {i18n_prune_criteria}</h4>
                 <div class="widget-toolbar">
-                    <a href="/manage_user_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-arrow-left" aria-hidden="true"></i> Back to Users</a>
+                    <a href="/manage_user_page" class="btn btn-white btn-round btn-sm"><i class="fa fa-arrow-left" aria-hidden="true"></i> {i18n_back_to_users}</a>
                 </div>
             </div>
             <div class="widget-body">
                 <form method="GET" action="/manage_user_prune" class="flex items-center gap-3 mb-4">
-                    <label for="prune_days" class="text-xs font-bold">Unused for at least (days):</label>
+                    <label for="prune_days" class="text-xs font-bold">{i18n_unused_for_at_least_days}</label>
                     <input type="number" id="prune_days" name="days" min="0" max="3650" value="{days}" class="!w-24">
-                    <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-search" aria-hidden="true"></i> Preview</button>
+                    <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-search" aria-hidden="true"></i> {i18n_preview}</button>
                 </form>
                 <div class="table-responsive">
                     <table class="data-table">
                         <thead>
                             <tr>
-                                <th>Username</th>
-                                <th>Real Name</th>
+                                <th>{i18n_username}</th>
+                                <th>{i18n_real_name}</th>
                                 <th>Email</th>
-                                <th>Logins</th>
-                                <th>Created</th>
+                                <th>{i18n_logins}</th>
+                                <th>{i18n_created}</th>
                             </tr>
                         </thead>
                         <tbody>{rows}</tbody>
@@ -509,6 +613,15 @@ pub fn render_user_prune_page(
         days = days,
         rows = rows,
         prune_btn = prune_btn,
+        i18n_prune_unused_accounts = crate::views::locale::tr("Prune Unused Accounts"),
+        i18n_prune_criteria = crate::views::locale::tr("Prune Criteria"),
+        i18n_back_to_users = crate::views::locale::tr("Back to Users"),
+        i18n_unused_for_at_least_days = crate::views::locale::tr("Unused for at least (days):"),
+        i18n_preview = crate::views::locale::tr("Preview"),
+        i18n_username = crate::views::locale::tr("Username"),
+        i18n_real_name = crate::views::locale::tr("Real Name"),
+        i18n_logins = crate::views::locale::tr("Logins"),
+        i18n_created = crate::views::locale::tr("Created"),
     );
 
     render_layout("Manage Users - Prune", ctx, None, &content)
@@ -530,15 +643,16 @@ pub fn render_user_edit_extra_sections(
         format!(
             r#"<div class="widget-box widget-color-blue2 mt-4">
                 <div class="widget-header">
-                    <h4 class="widget-title"><i class="fa fa-user-secret" aria-hidden="true"></i> Impersonate User</h4>
+                    <h4 class="widget-title"><i class="fa fa-user-secret" aria-hidden="true"></i> {i18n_impersonate_user}</h4>
                 </div>
                 <div class="widget-body">
                     <form method="POST" action="/manage_user_impersonate/{}">
-                        <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-user-secret" aria-hidden="true"></i> Impersonate User</button>
+                        <button type="submit" class="btn btn-white btn-round btn-sm"><i class="fa fa-user-secret" aria-hidden="true"></i> {i18n_impersonate_user}</button>
                     </form>
                 </div>
             </div>"#,
-            user.id
+            user.id,
+            i18n_impersonate_user = crate::views::locale::tr("Impersonate User"),
         )
     } else {
         String::new()
@@ -546,7 +660,7 @@ pub fn render_user_edit_extra_sections(
 
     let mut mem_rows = String::new();
     if memberships.is_empty() {
-        mem_rows.push_str(r#"<tr><td colspan="3" class="text-center text-gray-500">No project-specific memberships assigned.</td></tr>"#);
+        mem_rows.push_str(if crate::views::locale::language()=="vi" {r#"<tr><td colspan="3" class="text-center text-gray-500">Chưa tham gia dự án cụ thể nào.</td></tr>"#} else {r#"<tr><td colspan="3" class="text-center text-gray-500">No project-specific memberships assigned.</td></tr>"#});
     } else {
         for (idx, (p, acc)) in memberships.iter().enumerate() {
             let row_cls = if idx % 2 == 0 {
@@ -565,7 +679,7 @@ pub fn render_user_edit_extra_sections(
                     <td>{} ({})</td>
                     <td>
                         <form method="POST" action="/manage_user_proj_remove/{}/{}" class="inline-form">
-                            <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-times" aria-hidden="true"></i> Remove</button>
+                            <button type="submit" class="btn btn-danger btn-white btn-round btn-sm"><i class="fa fa-times" aria-hidden="true"></i> {i18n_remove}</button>
                         </form>
                     </td>
                 </tr>"#,
@@ -575,7 +689,9 @@ pub fn render_user_edit_extra_sections(
                 acc,
                 user.id,
                 p.id,
-            ));
+
+        i18n_remove = crate::views::locale::tr("Remove"),
+));
         }
     }
 
@@ -604,9 +720,12 @@ pub fn render_user_edit_extra_sections(
             r#"<form method="POST" action="/manage_user_proj_add/{}" class="flex flex-wrap gap-2 items-center mt-3">
                 <select name="project_id" class="!w-auto">{}</select>
                 <select name="access_level" class="!w-auto">{}</select>
-                <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-plus" aria-hidden="true"></i> Assign Project</button>
+                <button type="submit" class="btn btn-primary btn-white btn-round btn-sm"><i class="fa fa-plus" aria-hidden="true"></i> {i18n_assign_project}</button>
             </form>"#,
-            user.id, proj_opts, acc_opts
+            user.id,
+            proj_opts,
+            acc_opts,
+            i18n_assign_project = crate::views::locale::tr("Assign Project"),
         )
     };
 
@@ -614,13 +733,13 @@ pub fn render_user_edit_extra_sections(
         r#"{impersonate_box}
         <div class="widget-box widget-color-blue2 mt-4">
             <div class="widget-header">
-                <h4 class="widget-title"><i class="fa fa-folder-open" aria-hidden="true"></i> Assigned Projects</h4>
+                <h4 class="widget-title"><i class="fa fa-folder-open" aria-hidden="true"></i> {i18n_assigned_projects}</h4>
             </div>
             <div class="widget-body">
                 <div class="table-responsive">
                     <table class="data-table">
                         <thead>
-                            <tr><th>Project</th><th>Access Level</th><th>Actions</th></tr>
+                            <tr><th>{i18n_project}</th><th>{i18n_access_level}</th><th>{i18n_actions}</th></tr>
                         </thead>
                         <tbody>{mem_rows}</tbody>
                     </table>
@@ -631,6 +750,10 @@ pub fn render_user_edit_extra_sections(
         impersonate_box = impersonate_box,
         mem_rows = mem_rows,
         assign_form = assign_form,
+        i18n_assigned_projects = crate::views::locale::tr("Assigned Projects"),
+        i18n_project = crate::views::locale::tr("Project"),
+        i18n_access_level = crate::views::locale::tr("Access Level"),
+        i18n_actions = crate::views::locale::tr("Actions"),
     )
 }
 

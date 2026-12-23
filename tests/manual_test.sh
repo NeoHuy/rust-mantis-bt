@@ -257,7 +257,7 @@ if [[ -n "$RAW_TOKEN" ]]; then
     # Create Issue via REST API
     CREATE_REST_ISSUE=$(curl -s -H "Authorization: ${RAW_TOKEN}" -H "Content-Type: application/json" \
         -X POST "${BASE_URL}/api/rest/issues" \
-        -d '{"summary":"Bug reported via REST API","project":{"id":1},"category":{"id":1}}')
+        -d '{"summary":"Bug reported via REST API","project":{"id":1},"category":{"name":"Security"}}')
     assert_contains "$CREATE_REST_ISSUE" '"summary":"Bug reported via REST API"' "POST /api/rest/issues creates issue via API"
 
     ISSUES_JSON=$(curl -s -H "Authorization: ${RAW_TOKEN}" "${BASE_URL}/api/rest/issues")

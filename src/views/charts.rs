@@ -53,8 +53,9 @@ pub fn render_horizontal_bar_chart(title: &str, items: &[(String, usize, &str)])
 
     if non_zero.is_empty() || max_val == 0 || total == 0 {
         return format!(
-            r#"<div class="text-xs text-gray-500 text-center py-8" role="region" aria-label="{}">No chart data available.</div>"#,
-            html_escape(title)
+            r#"<div class="text-xs text-gray-500 text-center py-8" role="region" aria-label="{}">{i18n_no_chart_data_available}</div>"#,
+            html_escape(crate::views::locale::tr(title)),
+            i18n_no_chart_data_available = crate::views::locale::tr("No chart data available."),
         );
     }
 
@@ -103,19 +104,21 @@ pub fn render_horizontal_bar_chart(title: &str, items: &[(String, usize, &str)])
         </svg>"##,
         width = width,
         height = height,
-        title = html_escape(title),
+        title = html_escape(crate::views::locale::tr(title)),
         bars_svg = bars_svg
     )
 }
 
 /// Renders an inline SVG donut chart + legend using circumference stroke dashes.
 pub fn render_donut_chart(title: &str, items: &[(String, usize, &str)]) -> String {
+    let total_issues_label = crate::views::locale::tr("Total Issues");
     let (non_zero, total) = aggregate_chart_items(items, 10);
 
     if non_zero.is_empty() || total == 0 {
         return format!(
-            r#"<div class="text-xs text-gray-500 text-center py-8" role="region" aria-label="{}">No chart data available.</div>"#,
-            html_escape(title)
+            r#"<div class="text-xs text-gray-500 text-center py-8" role="region" aria-label="{}">{i18n_no_chart_data_available}</div>"#,
+            html_escape(crate::views::locale::tr(title)),
+            i18n_no_chart_data_available = crate::views::locale::tr("No chart data available."),
         );
     }
 
@@ -169,11 +172,11 @@ pub fn render_donut_chart(title: &str, items: &[(String, usize, &str)]) -> Strin
             <circle cx="{cx}" cy="{cy}" r="{r}" fill="transparent" stroke="#e5e7eb" stroke-width="26" />
             {slices_svg}
             <text x="{cx}" y="{tot_y}" text-anchor="middle" font-size="20" font-weight="700" fill="#111827">{total}</text>
-            <text x="{cx}" y="{sub_y}" text-anchor="middle" font-size="10" fill="#6b7280">Total Issues</text>
+            <text x="{cx}" y="{sub_y}" text-anchor="middle" font-size="10" fill="#6b7280">{total_issues_label}</text>
             {legend_svg}
         </svg>"##,
         height = height,
-        title = html_escape(title),
+        title = html_escape(crate::views::locale::tr(title)),
         cx = cx,
         cy = cy,
         r = radius,
@@ -187,10 +190,14 @@ pub fn render_donut_chart(title: &str, items: &[(String, usize, &str)]) -> Strin
 
 /// Renders a multi-series SVG issues trend chart (Opened, Resolved, Cumulative Open).
 pub fn render_issues_trend_svg(title: &str, points: &[TrendPoint]) -> String {
+    let open_backlog_label = crate::views::locale::tr("Open Backlog");
+    let resolved_label = crate::views::locale::tr("Resolved");
+    let opened_label = crate::views::locale::tr("Opened");
     if points.is_empty() {
         return format!(
-            r#"<div class="text-xs text-gray-500 text-center py-8" role="region" aria-label="{}">No trend data available.</div>"#,
-            html_escape(title)
+            r#"<div class="text-xs text-gray-500 text-center py-8" role="region" aria-label="{}">{i18n_no_trend_data_available}</div>"#,
+            html_escape(crate::views::locale::tr(title)),
+            i18n_no_trend_data_available = crate::views::locale::tr("No trend data available."),
         );
     }
 
@@ -269,8 +276,8 @@ pub fn render_issues_trend_svg(title: &str, points: &[TrendPoint]) -> String {
 
         markers_svg.push_str(&format!(
             r##"<circle cx="{x:.1}" cy="{yc:.1}" r="3.2" fill="#f59942"><title>{date} — Backlog Open: {cum}</title></circle>
-            <circle cx="{x:.1}" cy="{yo:.1}" r="3.2" fill="#2b7dbc"><title>{date} — Opened: {opened}</title></circle>
-            <circle cx="{x:.1}" cy="{yr:.1}" r="3.2" fill="#629b58"><title>{date} — Resolved: {resolved}</title></circle>"##,
+            <circle cx="{x:.1}" cy="{yo:.1}" r="3.2" fill="#2b7dbc"><title>{date} — {opened_label}: {opened}</title></circle>
+            <circle cx="{x:.1}" cy="{yr:.1}" r="3.2" fill="#629b58"><title>{date} — {resolved_label}: {resolved}</title></circle>"##,
             x = x,
             yc = yc,
             yo = yo,
@@ -290,11 +297,11 @@ pub fn render_issues_trend_svg(title: &str, points: &[TrendPoint]) -> String {
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width:.0} {height:.0}" class="w-full h-auto" role="img" aria-label="{title}">
             <g class="legend" font-size="11" fill="#374151">
                 <rect x="42" y="8" width="10" height="10" rx="2" fill="#2b7dbc" />
-                <text x="56" y="17">Opened</text>
+                <text x="56" y="17">{opened_label}</text>
                 <rect x="115" y="8" width="10" height="10" rx="2" fill="#629b58" />
-                <text x="129" y="17">Resolved</text>
+                <text x="129" y="17">{resolved_label}</text>
                 <rect x="195" y="8" width="10" height="10" rx="2" fill="#f59942" />
-                <text x="209" y="17">Open Backlog</text>
+                <text x="209" y="17">{open_backlog_label}</text>
             </g>
             {grid_svg}
             <line x1="{pad_l:.1}" y1="{axis_y:.1}" x2="{axis_x2:.1}" y2="{axis_y:.1}" stroke="#9ca3af" />
@@ -306,7 +313,7 @@ pub fn render_issues_trend_svg(title: &str, points: &[TrendPoint]) -> String {
         </svg>"##,
         width = width,
         height = height,
-        title = html_escape(title),
+        title = html_escape(crate::views::locale::tr(title)),
         grid_svg = grid_svg,
         pad_l = pad_l,
         axis_y = pad_t + plot_h,

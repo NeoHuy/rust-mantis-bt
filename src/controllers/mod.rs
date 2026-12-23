@@ -5,12 +5,14 @@ pub mod columns;
 pub mod config;
 pub mod custom_fields;
 pub mod filters;
+pub mod issue_xml;
 pub mod jira;
 pub mod manage;
 pub mod planning;
 pub mod prefs;
 pub mod proj_doc;
 pub mod projects;
+pub mod rest_resources;
 pub mod rss;
 pub mod tags;
 pub mod users;
@@ -437,6 +439,15 @@ pub async fn maintenance_mode_middleware(
 pub fn router() -> Router<Db> {
     Router::new()
         .route("/", get(root_handler))
+        .route(
+            "/openapi.json",
+            get(|| async {
+                (
+                    [(axum::http::header::CONTENT_TYPE, "application/json")],
+                    include_str!("../../assets/openapi.json"),
+                )
+            }),
+        )
         .route("/favicon.ico", get(favicon_handler))
         .route("/images/mantis_logo.png", get(logo_handler))
         .route("/assets/tailwind.css", get(tailwind_css_handler))
@@ -470,8 +481,128 @@ pub fn router() -> Router<Db> {
         .merge(planning::router())
         .merge(rss::router())
         .merge(api::router())
+        .merge(rest_resources::router())
+        .merge(issue_xml::router())
         .merge(jira::router())
+        .layer(axum::middleware::from_fn(conditional_rest_get))
+        .layer(axum::middleware::from_fn(web_locale))
         .layer(axum::middleware::from_fn(csrf_protection_middleware))
+}
+
+async fn web_locale(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use crate::views::locale::{preferred_language, LANGUAGE, ZONE};
+    use axum::http::header;
+    if req.uri().path().starts_with("/api/rest/") {
+        return next.run(req).await;
+    }
+    let lang = preferred_language(
+        req.headers()
+            .get(header::ACCEPT_LANGUAGE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default(),
+    );
+    let mut response = LANGUAGE
+        .scope(lang, ZONE.scope(std::cell::Cell::new(&[]), next.run(req)))
+        .await;
+    if response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("text/html"))
+    {
+        response.headers_mut().append(
+            header::VARY,
+            axum::http::HeaderValue::from_static("Accept-Language"),
+        );
+    }
+    response
+}
+
+fn etag_matches(value: &str, tag: &str) -> bool {
+    value.trim() == "*"
+        || value
+            .split(',')
+            .map(str::trim)
+            .any(|item| item.strip_prefix("W/").unwrap_or(item) == tag)
+}
+
+async fn conditional_rest_get(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::{
+        body::Body,
+        http::{header, Method, StatusCode},
+    };
+    use sha2::{Digest, Sha256};
+    if !req.uri().path().starts_with("/api/rest/")
+        || req.method() != Method::GET
+        || req.uri().path().contains("/files/")
+        || req.uri().path().ends_with("/xml")
+    {
+        return next.run(req).await;
+    }
+    let validators: Vec<_> = req
+        .headers()
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .cloned()
+        .collect();
+    // Authenticate and resolve project visibility before evaluating any validator.
+    let response = next.run(req).await;
+    let json = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("application/json"));
+    if response.status() != StatusCode::OK
+        || !json
+        || response.headers().contains_key(header::CONTENT_DISPOSITION)
+    {
+        return response;
+    }
+    // Never turn a streaming or large response into an unbounded allocation.
+    use axum::body::HttpBody;
+    const MAX_ETAG_BYTES: usize = 8 * 1024 * 1024;
+    if response
+        .body()
+        .size_hint()
+        .upper()
+        .is_none_or(|size| size > MAX_ETAG_BYTES as u64)
+    {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, MAX_ETAG_BYTES).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let tag = format!("\"{:x}\"", Sha256::digest(&bytes));
+    if let Ok(value) = tag.parse() {
+        parts.headers.insert(header::ETAG, value);
+    }
+    parts.headers.insert(
+        header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("private, no-cache"),
+    );
+    parts.headers.append(
+        header::VARY,
+        axum::http::HeaderValue::from_static("Authorization"),
+    );
+    let body = if validators
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .any(|v| etag_matches(v, &tag))
+    {
+        parts.status = StatusCode::NOT_MODIFIED;
+        parts.headers.remove(header::CONTENT_LENGTH);
+        Body::empty()
+    } else {
+        Body::from(bytes)
+    };
+    axum::response::Response::from_parts(parts, body)
 }
 
 pub fn build_router(db: Db) -> Router {
